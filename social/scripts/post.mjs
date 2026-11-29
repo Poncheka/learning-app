@@ -19,7 +19,7 @@ const put = async (url, path, type) => {
   if (!res.ok) throw new Error(`upload ${path}: ${res.status} ${(await res.text()).slice(0, 200)}`);
 };
 
-const { story, upload, left, note } = await ask({ action: 'next' });
+const { story, upload, left, note, parts } = await ask({ action: 'next' });
 if (!story) { console.log(note || 'Nothing left to post.'); process.exit(0); }
 console.log('next:', story.title, `(${left} more after it)`);
 
@@ -43,7 +43,28 @@ await put(upload.video, `out/${name}.mp4`, 'video/mp4');
 await put(upload.cover, `out/${story.slug}-cover.jpg`, 'image/jpeg');
 // The thumbnail is the video's very first frame, which holds the designed cover.
 const thumb = 0;
-// A run on the schedule goes into Buffer's queue and publishes. A run started by hand is filed as a draft, for testing.
+// A run on the schedule is booked to publish. A run started by hand is filed as a draft, for testing.
 const publish = process.env.GITHUB_EVENT_NAME === 'schedule' || process.env.PUBLISH === '1';
-const done = await ask({ action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish });
-console.log(JSON.stringify(done, null, 1));
+const sent = { action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish };
+// The Reel and the Short are filed first, so they go out even if the longer video runs out of time.
+console.log(JSON.stringify(await ask(sent), null, 1));
+
+// The whole story as a wide video for YouTube, when every part has a recording. If it fails, the Short and Reel still go out.
+let full;
+if (process.env.FULL !== '0' && parts?.length && upload.full) {
+  try {
+    const { makeFull } = await import('./full.mjs');
+    const files = [];
+    for (let i = 0; i < parts.length; i++) {
+      const file = `public/audio/${story.slug}.part${i + 1}.mp3`;
+      writeFileSync(file, Buffer.from(await (await fetch(parts[i].audio_url)).arrayBuffer()));
+      files.push({ title: parts[i].title, script: parts[i].script, file });
+    }
+    const made = await makeFull({ slug: story.slug, title: story.title, tag: story.tag, art: story.art, sources: story.sources }, files);
+    await put(upload.full, made.output, 'video/mp4');
+    full = { chapters: made.chapters };
+  } catch (err) {
+    console.log('The whole-story video was not made:', String(err).slice(0, 300));
+  }
+}
+if (full) console.log(JSON.stringify(await ask({ ...sent, full }), null, 1));

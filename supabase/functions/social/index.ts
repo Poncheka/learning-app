@@ -7,6 +7,7 @@
 // POST { action: "channels" }                         the Buffer channels on this account.
 // POST { action: "next" }                             the next story to render, with links to upload its files to.
 // POST { action: "rendered", post_id, thumb_ms, publish }  the files are up: write the words and file the posts. publish: true books them to go out.
+// The same run can also bring the whole story as a wide video ("full"), which goes to YouTube as a regular video.
 // POST { action: "pair" }                             file a draft on any channel a rendered story is missing from.
 // POST { action: "sync" }                             ask Buffer where each post stands: waiting, scheduled or out.
 // POST { action: "state" }                            what is waiting, drafted and posted.
@@ -20,6 +21,8 @@ const AUDIO = "lesson-audio";
 const FILES = "social";
 const CHANNELS = ["instagram", "youtube"] as const;
 type Channel = (typeof CHANNELS)[number];
+// The whole story as a regular YouTube video. It has its own row, but goes to the same YouTube channel.
+type Kind = Channel | "youtube_full";
 // A second password, kept only as its fingerprint, for testing while this is being built.
 const DEV_SHA = "04f5d0daeea01eb71bec1284cc5a50021ad0b9e8c043397a2e751953fe0d0229";
 
@@ -102,6 +105,25 @@ function youtubeWords(topic: any): { title: string; text: string } {
   return { title, text };
 }
 
+const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+
+/** The whole story on YouTube: the same title, a description with a link that works (regular videos allow them), chapters and sources. */
+function fullWords(topic: any, chapters: { title: string; start: number }[]): { title: string; text: string } {
+  const words = COPY[String(topic.slug ?? "")];
+  const title = plain(words?.yt_title ?? topic.title).slice(0, 100);
+  const marks = chapters.length >= 2 ? chapters.map((c) => `${clock(c.start)} ${plain(c.title)}`).join("\n") : "";
+  const sources = (Array.isArray(topic.sources) ? topic.sources : []).slice(0, 8).map((s: any) => `${plain(s?.title ?? "")} ${String(s?.url ?? "")}`.trim()).filter(Boolean);
+  const text = [
+    plain(words?.yt_setup ?? topic.hook ?? topic.title),
+    "Want stories like this made for you? Join the waitlist: https://itspliny.com/?src=yt_full",
+    marks,
+    sources.length ? `Sources:\n${sources.join("\n")}` : "",
+    "Narrated with AI voice.",
+    tagsOf(topic).split(" ").slice(0, 3).join(" "),
+  ].filter(Boolean).join("\n\n");
+  return { title, text };
+}
+
 async function channels() {
   const orgs = (await buffer("query { account { organizations { id name } } }")).account.organizations as any[];
   const found: unknown[] = [];
@@ -113,7 +135,7 @@ async function channels() {
 }
 
 /** Asks Buffer where each filed post stands and writes it down: still a draft, scheduled, or out with its link. */
-async function sync(): Promise<{ checked: number; changed: number }> {
+async function sync(): Promise<{ checked: number; changed: number; cleared: number }> {
   const { data: open } = await db.from("posts").select("id, status, buffer_post_id").not("buffer_post_id", "is", null).in("status", ["draft", "scheduled"]).limit(200);
   let changed = 0;
   for (const post of open ?? []) {
@@ -127,7 +149,27 @@ async function sync(): Promise<{ checked: number; changed: number }> {
       // A post deleted in Buffer, or Buffer having a bad minute: leave the row as it is and try again next time.
     }
   }
-  return { checked: (open ?? []).length, changed };
+  return { checked: (open ?? []).length, changed, cleared: await clearOld() };
+}
+
+/**
+ * Deletes a video file three days after every post that uses it has gone out, to stay inside the storage
+ * allowance. The networks have their own copy by then. Covers are kept: the watch page shows them.
+ */
+async function clearOld(): Promise<number> {
+  const { data: rows } = await db.from("posts").select("id, status, posted_at, video_path").not("video_path", "is", null).limit(2000);
+  const cutoff = Date.now() - 3 * 86400_000;
+  const byPath = new Map<string, any[]>();
+  for (const r of rows ?? []) byPath.set(r.video_path, [...(byPath.get(r.video_path) ?? []), r]);
+  let cleared = 0;
+  for (const [path, users] of byPath) {
+    if (!users.every((u) => u.status === "posted" && u.posted_at && new Date(u.posted_at).getTime() < cutoff)) continue;
+    const { error } = await db.storage.from(FILES).remove([path]);
+    if (error) continue;
+    await db.from("posts").update({ video_path: null }).eq("video_path", path);
+    cleared++;
+  }
+  return cleared;
 }
 
 /** The next story to post: recorded whole in the current voice, never posted before, and not the same interest as the last post. */
@@ -160,16 +202,26 @@ async function next() {
     postId = post.id;
   }
 
-  const [{ data: audio }, video, cover] = await Promise.all([
+  const [{ data: audio }, video, cover, wide] = await Promise.all([
     db.storage.from(AUDIO).createSignedUrl(hook.audio_path, 3600),
     db.storage.from(FILES).createSignedUploadUrl(`${postId}/reel.mp4`, { upsert: true }),
     db.storage.from(FILES).createSignedUploadUrl(`${postId}/cover.jpg`, { upsert: true }),
+    db.storage.from(FILES).createSignedUploadUrl(`${postId}/full.mp4`, { upsert: true }),
   ]);
+  // Every part of the story, in order, for the whole-story video. Only when each one has a recording.
+  const { data: segs } = await db.from("segments").select("position, title, script, audio_path").eq("lesson_id", pick.public_lesson_id).order("position");
+  let parts: { title: string; script: string; audio_url: string }[] = [];
+  if ((segs ?? []).length && (segs ?? []).every((s: any) => s.audio_path && s.script)) {
+    const signed = await Promise.all((segs ?? []).map((s: any) => db.storage.from(AUDIO).createSignedUrl(s.audio_path, 3600)));
+    parts = (segs ?? []).map((s: any, i: number) => ({ title: String(s.title ?? ""), script: s.script, audio_url: signed[i].data?.signedUrl ?? "" }));
+    if (parts.some((p) => !p.audio_url)) parts = [];
+  }
   const wiki = (Array.isArray(pick.sources) ? pick.sources : []).every((s: any) => /wikipedia\.org/.test(String(s?.url ?? "")));
   return json({
     left: Math.max(0, open.length - (stale ? 0 : 1)),
     story: { post_id: postId, slug: pick.slug, title: pick.title, tag: pick.tag && pick.tag !== "Off the map" ? pick.tag : null, art: artOf(pick.id), sources: wiki ? "Sources: Wikipedia" : null, script: hook.script, audio_url: audio?.signedUrl ?? null },
-    upload: { video: video.data?.signedUrl ?? null, cover: cover.data?.signedUrl ?? null },
+    parts,
+    upload: { video: video.data?.signedUrl ?? null, cover: cover.data?.signedUrl ?? null, full: wide.data?.signedUrl ?? null },
   });
 }
 
@@ -209,17 +261,17 @@ async function nextSlot(channel: Channel, after: Date): Promise<Date | null> {
 }
 
 /** Files one story's video with Buffer on one channel: as a draft, or booked to publish at a set time. */
-async function file(channel: Channel, topic: any, videoPath: string, coverPath: string | null, thumb: number, turn: number | null, due: Date | null = null) {
+async function file(channel: Kind, topic: any, videoPath: string, coverPath: string | null, thumb: number, turn: number | null, due: Date | null = null, chapters: { title: string; start: number }[] = []) {
   const { data: have } = await db.from("posts").select("id, buffer_post_id").eq("topic_id", topic.id).eq("channel", channel).maybeSingle();
   if (have?.buffer_post_id) return { channel, ok: true, already: true, buffer_post_id: have.buffer_post_id };
-  const channelId = await setting(`social_${channel}_channel`, "");
+  const channelId = await setting(`social_${channel === "youtube_full" ? "youtube" : channel}_channel`, "");
   if (!channelId) return { channel, ok: true, drafted: false, note: "No Buffer channel is set for this one." };
 
   const url = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/${FILES}/${videoPath}`;
-  const yt = channel === "youtube" ? youtubeWords(topic) : null;
+  const yt = channel === "youtube" ? youtubeWords(topic) : channel === "youtube_full" ? fullWords(topic, chapters) : null;
   const text = yt ? yt.text : instagramWords(topic);
   const metadata = yt
-    ? { youtube: { title: yt.title, type: "short", privacy: "public", madeForKids: false, isAiGenerated: true, categoryId: "27" } }
+    ? { youtube: { title: yt.title, type: channel === "youtube_full" ? "regularVideo" : "short", privacy: "public", madeForKids: false, isAiGenerated: true, categoryId: "27" } }
     : { instagram: { type: "reel", shouldShareToFeed: true, isAiGenerated: true } };
   const row = { topic_id: topic.id, channel, variant: "main", video_path: videoPath, cover_path: coverPath, caption: yt ? `${yt.title}\n\n${text}` : text, turn_ms: turn };
   let id = have?.id as string | undefined;
@@ -266,6 +318,17 @@ async function rendered(body: Record<string, unknown>) {
     const due = publish ? await nextSlot(channel, after) : null;
     if (due) after = due;
     results.push(await file(channel, post.topics, videoPath, `${post.id}/cover.jpg`, thumb, turn, due));
+    // The whole story goes up a quarter of an hour before its Short, so it is there for anyone who goes looking.
+    const full = body.full as { chapters?: { title: string; start: number }[] } | undefined;
+    if (channel === "youtube" && full) {
+      const wide = `${post.id}/full.mp4`;
+      const there = await fetch(`${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/${FILES}/${wide}`, { method: "HEAD" });
+      // The Short may have been booked by an earlier call, so its time is read back rather than assumed.
+      const { data: short } = await db.from("posts").select("scheduled_for").eq("topic_id", post.topic_id).eq("channel", "youtube").maybeSingle();
+      const soonest = Date.now() + 20 * 60_000;
+      const wideDue = publish && short?.scheduled_for ? new Date(Math.max(new Date(short.scheduled_for).getTime() - 15 * 60_000, soonest)) : null;
+      if (there.ok) results.push(await file("youtube_full", post.topics, wide, `${post.id}/cover.jpg`, 0, null, wideDue, Array.isArray(full.chapters) ? full.chapters : []));
+    }
   }
   const failed = results.filter((r) => !r.ok);
   return json({ ok: failed.length === 0, results }, failed.length ? 502 : 200);
