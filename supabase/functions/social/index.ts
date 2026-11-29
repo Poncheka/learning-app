@@ -1,19 +1,24 @@
 // Pliny's social posts: picks the next story to post, takes in its rendered video, and files it with
-// Buffer as a draft for review. The rendering itself happens elsewhere (a GitHub Action), because it
-// needs a browser and ffmpeg. That job holds one password, SOCIAL_TOKEN, and nothing else: the Buffer
-// key and the database key stay here.
+// Buffer as drafts for review, one for Instagram and one for YouTube. The rendering itself happens
+// elsewhere (a GitHub Action), because it needs a browser and ffmpeg. That job holds one password,
+// SOCIAL_TOKEN, and nothing else: the Buffer key and the database key stay here.
 //
-// POST { action: "channels" }                         the Buffer channels on this account, to find Instagram's.
+// POST { action: "channels" }                         the Buffer channels on this account.
 // POST { action: "next" }                             the next story to render, with links to upload its files to.
-// POST { action: "rendered", post_id, thumb_ms }      the files are up: write the caption and file a Buffer draft.
+// POST { action: "rendered", post_id, thumb_ms }      the files are up: write the words and file the Buffer drafts.
+// POST { action: "pair" }                             file a draft on any channel a rendered story is missing from.
+// POST { action: "sync" }                             ask Buffer where each post stands: waiting, scheduled or out.
 // POST { action: "state" }                            what is waiting, drafted and posted.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { COPY } from "./copy.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const BUFFER = Deno.env.get("BUFFER_API_KEY") ?? "";
 const AUDIO = "lesson-audio";
 const FILES = "social";
+const CHANNELS = ["instagram", "youtube"] as const;
+type Channel = (typeof CHANNELS)[number];
 // A second password, kept only as its fingerprint, for testing while this is being built.
 const DEV_SHA = "04f5d0daeea01eb71bec1284cc5a50021ad0b9e8c043397a2e751953fe0d0229";
 
@@ -49,7 +54,7 @@ function artOf(id: string): number {
   return h % 30;
 }
 
-// Three to five hashtags for each interest. Anything not listed gets the general set.
+// Hashtags for each interest. Instagram gets all of them, YouTube the first two and #shorts.
 const TAGS: Record<string, string> = {
   "money and scams": "#scams #conartist #history #truestory",
   fraud: "#fraud #scams #history #truestory",
@@ -65,89 +70,180 @@ const TAGS: Record<string, string> = {
   "occult history": "#occult #weirdhistory #history #truestory",
   "how to": "#howitworks #didyouknow #truestory",
 };
+const tagsOf = (topic: any): string => TAGS[String(topic.tag ?? "").toLowerCase()] ?? "#history #weirdhistory #didyouknow #truestory";
+/** No long dashes in anything we post. */
+const plain = (text: unknown): string => String(text ?? "").replace(/\s*[—–]\s*/g, ", ").trim();
 
-/** The post's words: the story's hook, where to hear the rest, hashtags, and the voice disclosure. Never the ending. */
-function caption(topic: any): string {
-  const hook = String(topic.hook ?? topic.title ?? "").replace(/\s*[\u2014\u2013]\s*/g, ", ").trim();
-  const tags = TAGS[String(topic.tag ?? "").toLowerCase()] ?? "#history #weirdhistory #didyouknow #truestory";
-  return `${hook}\nFull story, free: link in bio\n${tags}\nNarrated with AI voice.`;
+/** Where the facts came from, by name. Links are left out: YouTube does not make them clickable. */
+function sourcesLine(topic: any): string {
+  const names = new Set<string>();
+  for (const s of Array.isArray(topic.sources) ? topic.sources : []) {
+    const host = String(s?.url ?? "").replace(/^https?:\/\//, "").split("/")[0].replace(/^www\./, "");
+    if (!host) continue;
+    names.add(/wikipedia\.org$/.test(host) ? "Wikipedia" : host);
+  }
+  return names.size ? `Sources: ${[...names].slice(0, 4).join(", ")}.` : "";
+}
+
+/** The Instagram caption: hook, where to hear the rest, what it is about, hashtags, the voice disclosure. Never the ending. */
+function instagramWords(topic: any): string {
+  const words = COPY[String(topic.slug ?? "")];
+  const hook = plain(words?.ig_hook ?? topic.hook ?? topic.title);
+  return [hook, "Full story, free: link in bio.", words?.ig_line ? plain(words.ig_line) : "", tagsOf(topic), "Narrated with AI voice."].filter(Boolean).join("\n");
+}
+
+/** The YouTube title and description. No links, because Shorts descriptions cannot carry clickable ones. */
+function youtubeWords(topic: any): { title: string; text: string } {
+  const words = COPY[String(topic.slug ?? "")];
+  const title = plain(words?.yt_title ?? topic.title).slice(0, 100);
+  const tags = `${tagsOf(topic).split(" ").slice(0, 2).join(" ")} #shorts`;
+  const text = [plain(words?.yt_setup ?? topic.hook ?? topic.title), "Hear how it ends: link on our channel page.", sourcesLine(topic), "Narrated with AI voice.", tags].filter(Boolean).join("\n");
+  return { title, text };
 }
 
 async function channels() {
   const orgs = (await buffer("query { account { organizations { id name } } }")).account.organizations as any[];
   const found: unknown[] = [];
   for (const org of orgs) {
-    const list = (await buffer("query(: OrganizationId!) { channels(input: { organizationId:  }) { id name service } }", { o: org.id })).channels as any[];
+    const list = (await buffer("query($o: OrganizationId!) { channels(input: { organizationId: $o }) { id name service } }", { o: org.id })).channels as any[];
     for (const c of list) found.push({ organization: org.name, ...c });
   }
   return json({ channels: found });
 }
 
+/** Asks Buffer where each filed post stands and writes it down: still a draft, scheduled, or out with its link. */
+async function sync(): Promise<{ checked: number; changed: number }> {
+  const { data: open } = await db.from("posts").select("id, status, buffer_post_id").not("buffer_post_id", "is", null).in("status", ["draft", "scheduled"]).limit(200);
+  let changed = 0;
+  for (const post of open ?? []) {
+    try {
+      const got = (await buffer("query($i: PostInput!) { post(input: $i) { status dueAt sentAt externalLink } }", { i: { id: post.buffer_post_id } })).post;
+      const status = got.status === "sent" ? "posted" : got.status === "scheduled" || got.status === "sending" ? "scheduled" : got.status === "error" ? "error" : "draft";
+      if (status === post.status && status === "draft") continue;
+      await db.from("posts").update({ status, scheduled_for: got.dueAt ?? null, posted_at: got.sentAt ?? null, link: got.externalLink ?? null, approved_at: status === "draft" ? null : undefined }).eq("id", post.id);
+      if (status !== post.status) changed++;
+    } catch (_err) {
+      // A post deleted in Buffer, or Buffer having a bad minute: leave the row as it is and try again next time.
+    }
+  }
+  return { checked: (open ?? []).length, changed };
+}
+
 /** The next story to post: recorded whole in the current voice, never posted before, and not the same interest as the last post. */
 async function next() {
+  await sync();
+  const cap = Number(await setting("social_draft_cap", "6")) || 6;
   const [{ data: ready }, { data: done }] = await Promise.all([
     db.from("topics").select("id, slug, title, hook, tag, sources, public_lesson_id, prepared_at").eq("status", "ready").not("public_lesson_id", "is", null).not("slug", "is", null).order("prepared_at", { ascending: false }).limit(500),
-    db.from("posts").select("topic_id, created_at, topics(tag)").eq("channel", "instagram").order("created_at", { ascending: false }).limit(1000),
+    db.from("posts").select("id, topic_id, channel, status, created_at, topics(tag)").order("created_at", { ascending: false }).limit(2000),
   ]);
-  const posted = new Set((done ?? []).map((p: any) => p.topic_id));
+  // Drafts nobody has looked at yet: past the cap, make nothing new, so they do not pile up.
+  const waiting = new Set((done ?? []).filter((p: any) => p.status === "draft").map((p: any) => p.topic_id)).size;
+  if (waiting >= cap) return json({ story: null, waiting, note: `${waiting} stories are waiting for review, so nothing new was made.` });
+
+  // A render that died partway leaves its row behind. After an hour, pick that story up again.
+  const hourAgo = Date.now() - 3600_000;
+  const stale = (done ?? []).find((p: any) => p.status === "rendering" && p.channel === "instagram" && new Date(p.created_at).getTime() < hourAgo);
+  const taken = new Set((done ?? []).map((p: any) => p.topic_id));
   const lastTag = String((done?.[0] as any)?.topics?.tag ?? "").toLowerCase();
-  const open = (ready ?? []).filter((t: any) => !posted.has(t.id));
-  const pick = open.find((t: any) => String(t.tag ?? "").toLowerCase() !== lastTag) ?? open[0];
+  const open = (ready ?? []).filter((t: any) => !taken.has(t.id));
+  const pick = (stale && (ready ?? []).find((t: any) => t.id === stale.topic_id)) || open.find((t: any) => String(t.tag ?? "").toLowerCase() !== lastTag) || open[0];
   if (!pick) return json({ story: null, left: 0 });
 
   const { data: hook } = await db.from("segments").select("script, audio_path, duration_sec, voice").eq("lesson_id", pick.public_lesson_id).eq("position", 1).maybeSingle();
   if (!hook?.audio_path || !hook.script) return json({ error: "That story's opening has no recording.", topic: pick.id }, 500);
-  const { data: post, error } = await db.from("posts").insert({ topic_id: pick.id, channel: "instagram", variant: "main", status: "rendering" }).select("id").single();
-  if (error) return json({ error: "The post could not be started.", detail: error.message }, 500);
+  let postId = stale && stale.topic_id === pick.id ? (stale.id as string) : "";
+  if (!postId) {
+    const { data: post, error } = await db.from("posts").insert({ topic_id: pick.id, channel: "instagram", variant: "main", status: "rendering" }).select("id").single();
+    if (error) return json({ error: "The post could not be started.", detail: error.message }, 500);
+    postId = post.id;
+  }
 
   const [{ data: audio }, video, cover] = await Promise.all([
     db.storage.from(AUDIO).createSignedUrl(hook.audio_path, 3600),
-    db.storage.from(FILES).createSignedUploadUrl(`${post.id}/reel.mp4`),
-    db.storage.from(FILES).createSignedUploadUrl(`${post.id}/cover.jpg`),
+    db.storage.from(FILES).createSignedUploadUrl(`${postId}/reel.mp4`, { upsert: true }),
+    db.storage.from(FILES).createSignedUploadUrl(`${postId}/cover.jpg`, { upsert: true }),
   ]);
   const wiki = (Array.isArray(pick.sources) ? pick.sources : []).every((s: any) => /wikipedia\.org/.test(String(s?.url ?? "")));
   return json({
-    left: open.length - 1,
-    story: { post_id: post.id, slug: pick.slug, title: pick.title, tag: pick.tag && pick.tag !== "Off the map" ? pick.tag : null, art: artOf(pick.id), sources: wiki ? "Sources: Wikipedia" : null, script: hook.script, audio_url: audio?.signedUrl ?? null },
+    left: Math.max(0, open.length - (stale ? 0 : 1)),
+    story: { post_id: postId, slug: pick.slug, title: pick.title, tag: pick.tag && pick.tag !== "Off the map" ? pick.tag : null, art: artOf(pick.id), sources: wiki ? "Sources: Wikipedia" : null, script: hook.script, audio_url: audio?.signedUrl ?? null },
     upload: { video: video.data?.signedUrl ?? null, cover: cover.data?.signedUrl ?? null },
   });
 }
 
-/** The video is up. Write the caption and file the post with Buffer as a draft: nothing is published from here. */
-async function rendered(body: Record<string, unknown>) {
-  const id = String(body.post_id ?? "");
-  const { data: post } = await db.from("posts").select("id, status, topic_id, buffer_post_id, topics(id, slug, title, hook, tag)").eq("id", id).maybeSingle();
-  if (!post) return json({ error: "No such post." }, 404);
-  if (post.buffer_post_id) return json({ ok: true, already: true, buffer_post_id: post.buffer_post_id });
-  const base = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/${FILES}/${post.id}`;
-  const head = await fetch(`${base}/reel.mp4`, { method: "HEAD" });
-  if (!head.ok) return json({ error: "The video is not there yet." }, 400);
-  const text = caption(post.topics);
-  const channel = await setting("social_instagram_channel", "");
-  const turn = Number.isInteger(body.turn_ms) ? (body.turn_ms as number) : null;
-  const paths = { video_path: `${post.id}/reel.mp4`, cover_path: `${post.id}/cover.jpg`, caption: text, turn_ms: turn };
-  if (!channel) {
-    await db.from("posts").update({ ...paths, status: "rendered" }).eq("id", post.id);
-    return json({ ok: true, drafted: false, note: "No Instagram channel is set yet, so the post waits as rendered.", video: `${base}/reel.mp4`, caption: text });
+/** Files one story's video with Buffer as a draft on one channel. Nothing is published from here. */
+async function file(channel: Channel, topic: any, videoPath: string, coverPath: string | null, thumb: number, turn: number | null) {
+  const { data: have } = await db.from("posts").select("id, buffer_post_id").eq("topic_id", topic.id).eq("channel", channel).maybeSingle();
+  if (have?.buffer_post_id) return { channel, ok: true, already: true, buffer_post_id: have.buffer_post_id };
+  const channelId = await setting(`social_${channel}_channel`, "");
+  if (!channelId) return { channel, ok: true, drafted: false, note: "No Buffer channel is set for this one." };
+
+  const url = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/${FILES}/${videoPath}`;
+  const yt = channel === "youtube" ? youtubeWords(topic) : null;
+  const text = yt ? yt.text : instagramWords(topic);
+  const metadata = yt
+    ? { youtube: { title: yt.title, type: "short", privacy: "public", madeForKids: false, isAiGenerated: true, categoryId: "27" } }
+    : { instagram: { type: "reel", shouldShareToFeed: true, isAiGenerated: true } };
+  const row = { topic_id: topic.id, channel, variant: "main", video_path: videoPath, cover_path: coverPath, caption: yt ? `${yt.title}\n\n${text}` : text, turn_ms: turn };
+  let id = have?.id as string | undefined;
+  if (id) await db.from("posts").update({ ...row, status: "rendered" }).eq("id", id);
+  else {
+    const { data: made, error } = await db.from("posts").insert({ ...row, status: "rendered" }).select("id").single();
+    if (error) return { channel, ok: false, error: error.message };
+    id = made.id;
   }
-  const thumb = Number.isInteger(body.thumb_ms) ? (body.thumb_ms as number) : 2500;
   try {
     const data = await buffer(
-      `mutation(: CreatePostInput!) { createPost(input: ) { ... on PostActionSuccess { post { id status } } ... on MutationError { message } } }`,
-      { input: { channelId: channel, text, schedulingType: "automatic", mode: "addToQueue", saveToDraft: true, source: "pliny", assets: [{ video: { url: `${base}/reel.mp4`, metadata: { thumbnailOffset: thumb } } }], metadata: { instagram: { type: "reel", shouldShareToFeed: true, isAiGenerated: true } } } },
+      `mutation($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id status } } ... on MutationError { message } } }`,
+      { input: { channelId, text, schedulingType: "automatic", mode: "addToQueue", saveToDraft: true, source: "pliny", assets: [{ video: { url, metadata: { thumbnailOffset: thumb } } }], metadata } },
     );
     const made = data.createPost;
     if (!made?.post?.id) throw new Error(`Buffer: ${made?.message ?? "no post came back"}`);
-    await db.from("posts").update({ ...paths, status: "draft", buffer_post_id: made.post.id, error: null }).eq("id", post.id);
-    return json({ ok: true, drafted: true, buffer_post_id: made.post.id, buffer_status: made.post.status, video: `${base}/reel.mp4`, caption: text });
+    await db.from("posts").update({ status: "draft", buffer_post_id: made.post.id, error: null }).eq("id", id);
+    return { channel, ok: true, drafted: true, buffer_post_id: made.post.id };
   } catch (err) {
-    await db.from("posts").update({ ...paths, status: "rendered", error: String(err).slice(0, 500) }).eq("id", post.id);
-    return json({ ok: false, error: String(err).slice(0, 500), video: `${base}/reel.mp4`, caption: text }, 502);
+    await db.from("posts").update({ error: String(err).slice(0, 500) }).eq("id", id);
+    return { channel, ok: false, error: String(err).slice(0, 500) };
   }
 }
 
+const TOPIC = "id, slug, title, hook, tag, sources";
+
+/** The video is up. Write the words and file a draft on each channel. */
+async function rendered(body: Record<string, unknown>) {
+  const id = String(body.post_id ?? "");
+  const { data: post } = await db.from("posts").select(`id, topic_id, topics(${TOPIC})`).eq("id", id).maybeSingle();
+  if (!post) return json({ error: "No such post." }, 404);
+  const videoPath = `${post.id}/reel.mp4`;
+  const head = await fetch(`${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/${FILES}/${videoPath}`, { method: "HEAD" });
+  if (!head.ok) return json({ error: "The video is not there yet." }, 400);
+  const thumb = Number.isInteger(body.thumb_ms) ? (body.thumb_ms as number) : 0;
+  const turn = Number.isInteger(body.turn_ms) ? (body.turn_ms as number) : null;
+  const results = [];
+  for (const channel of CHANNELS) results.push(await file(channel, post.topics, videoPath, `${post.id}/cover.jpg`, thumb, turn));
+  const failed = results.filter((r) => !r.ok);
+  return json({ ok: failed.length === 0, results }, failed.length ? 502 : 200);
+}
+
+/** Any story with a video that is missing from a channel gets its draft there now. For channels added later, and retries. */
+async function pair() {
+  const { data: posts } = await db.from("posts").select(`topic_id, channel, video_path, cover_path, turn_ms, buffer_post_id, topics(${TOPIC})`).not("video_path", "is", null).limit(2000);
+  const byTopic = new Map<string, any[]>();
+  for (const p of posts ?? []) byTopic.set(p.topic_id, [...(byTopic.get(p.topic_id) ?? []), p]);
+  const results = [];
+  for (const rows of byTopic.values()) {
+    const first = rows[0];
+    for (const channel of CHANNELS) {
+      if (rows.some((r) => r.channel === channel && r.buffer_post_id)) continue;
+      results.push({ story: first.topics?.title, ...(await file(channel, first.topics, first.video_path, first.cover_path, 0, first.turn_ms)) });
+    }
+  }
+  return json({ results });
+}
+
 async function state() {
-  const { data } = await db.from("posts").select("id, status, variant, buffer_post_id, created_at, error, topics(title, slug, tag)").order("created_at", { ascending: false }).limit(40);
+  const { data } = await db.from("posts").select("id, channel, status, variant, buffer_post_id, link, created_at, posted_at, error, topics(title, slug, tag)").order("created_at", { ascending: false }).limit(80);
   return json({ posts: data ?? [] });
 }
 
@@ -159,6 +255,8 @@ Deno.serve(async (req: Request) => {
     if (body.action === "channels") return await channels();
     if (body.action === "next") return await next();
     if (body.action === "rendered") return await rendered(body);
+    if (body.action === "pair") return await pair();
+    if (body.action === "sync") return json(await sync());
     if (body.action === "state") return await state();
     return json({ error: "Unknown action." }, 400);
   } catch (err) {

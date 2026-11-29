@@ -22,3 +22,7 @@ verify_jwt = false
 
 [functions.site]
 verify_jwt = false
+
+# The social job sends its own password (x-social-token), checked inside the function.
+[functions.social]
+verify_jwt = false

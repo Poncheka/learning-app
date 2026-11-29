@@ -1,10 +1,9 @@
 // Makes one post from start to finish: asks which story is next, times its words, renders the Reel and
-// its cover, uploads both, and tells the server, which files a draft with Buffer. Nothing is published here.
+// its cover, uploads both, and tells the server, which files drafts with Buffer for Instagram and YouTube. Nothing is published here.
 // Needs SOCIAL_TOKEN in the environment. OPEN (classic or cold) and SPEED (1, 1.1) are settings.
 // Usage: node scripts/post.mjs
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { openingPhrase } from './opening.mjs';
 
 const API = process.env.SOCIAL_API || 'https://ctssexvgotcdbuvlkrou.supabase.co/functions/v1/social';
 const TOKEN = process.env.SOCIAL_TOKEN;
@@ -20,8 +19,8 @@ const put = async (url, path, type) => {
   if (!res.ok) throw new Error(`upload ${path}: ${res.status} ${(await res.text()).slice(0, 200)}`);
 };
 
-const { story, upload, left } = await ask({ action: 'next' });
-if (!story) { console.log('Nothing left to post.'); process.exit(0); }
+const { story, upload, left, note } = await ask({ action: 'next' });
+if (!story) { console.log(note || 'Nothing left to post.'); process.exit(0); }
 console.log('next:', story.title, `(${left} more after it)`);
 
 mkdirSync('work', { recursive: true });
@@ -42,8 +41,7 @@ const name = `${story.slug}${open === 'cold' ? '-cold' : ''}${speed !== 1 ? `-${
 
 await put(upload.video, `out/${name}.mp4`, 'video/mp4');
 await put(upload.cover, `out/${story.slug}-cover.jpg`, 'image/jpeg');
-// The frame Instagram shows as the post's thumbnail: the moment the opening phrase is complete, title above it.
-const words = timed.words;
-const thumb = open === 'cold' ? Math.round((words[openingPhrase(words) - 1].end + 150) / speed) : 1000;
+// The thumbnail is the video's very first frame, which holds the designed cover.
+const thumb = 0;
 const done = await ask({ action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms });
 console.log(JSON.stringify(done, null, 1));

@@ -2,6 +2,7 @@
 // Timings follow the canvas spec ("Motion, frame by frame"). Nothing after the hook's last word is shown.
 import React from 'react';
 import { AbsoluteFill, Audio, Easing, Sequence, interpolate, staticFile, useCurrentFrame } from 'remotion';
+import { Cover } from './Cover';
 import { Art, GROTESK, INK, INTER, PAPER, SERIF, YELLOW, artOf, onBackground, titleSize, useFonts, wrapTitle, type Story, type Word } from './parts';
 
 export const FPS = 30;
@@ -116,6 +117,8 @@ const EndCard: React.FC<{ story: Story }> = ({ story }) => {
   );
 };
 
+const COVER_FRAMES = 2;
+
 export const Reel: React.FC<{ story: Story }> = ({ story }) => {
   const frame = useCurrentFrame();
   const t = frame / FPS;
@@ -204,6 +207,8 @@ export const Reel: React.FC<{ story: Story }> = ({ story }) => {
           <EndCard story={story} />
         </AbsoluteFill>
       ) : null}
+      {/* The designed cover sits on the first two frames, too brief to notice, so the networks have it to use as the thumbnail. */}
+      {frame < COVER_FRAMES ? <Cover story={story} /> : null}
     </AbsoluteFill>
   );
 };
