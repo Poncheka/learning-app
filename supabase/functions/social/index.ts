@@ -1,12 +1,12 @@
 // Pliny's social posts: picks the next story to post, takes in its rendered video, and files it with
-// Buffer, one post for Instagram and one for YouTube. Scheduled runs go into Buffer's queue and publish
-// at its next posting times; runs started by hand are filed as drafts for review. The rendering itself happens
+// Buffer, one post for Instagram and one for YouTube. Scheduled runs are booked into the next free posting
+// time on each channel and publish then; runs started by hand are filed as drafts for review. The rendering itself happens
 // elsewhere (a GitHub Action), because it needs a browser and ffmpeg. That job holds one password,
 // SOCIAL_TOKEN, and nothing else: the Buffer key and the database key stay here.
 //
 // POST { action: "channels" }                         the Buffer channels on this account.
 // POST { action: "next" }                             the next story to render, with links to upload its files to.
-// POST { action: "rendered", post_id, thumb_ms, publish }  the files are up: write the words and file the posts. publish: true queues them to go out.
+// POST { action: "rendered", post_id, thumb_ms, publish }  the files are up: write the words and file the posts. publish: true books them to go out.
 // POST { action: "pair" }                             file a draft on any channel a rendered story is missing from.
 // POST { action: "sync" }                             ask Buffer where each post stands: waiting, scheduled or out.
 // POST { action: "state" }                            what is waiting, drafted and posted.
@@ -173,8 +173,43 @@ async function next() {
   });
 }
 
-/** Files one story's video with Buffer on one channel: as a draft, or into the queue to publish at the channel's next posting time. */
-async function file(channel: Channel, topic: any, videoPath: string, coverPath: string | null, thumb: number, turn: number | null, publish = false) {
+// When posts go out, in Pacific time, every day. Each slot is picked to land well on both coasts:
+// Instagram at East Coast lunch and East Coast evening, YouTube a few hours after Instagram.
+// The settings social_instagram_times and social_youtube_times ("09:30,17:30") change them without a deploy.
+const TIMES: Record<Channel, string> = { instagram: "09:30,17:30", youtube: "13:00,18:00" };
+const ZONE = "America/Los_Angeles";
+const zoneParts = (at: Date): Record<string, number> =>
+  Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: ZONE, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }).formatToParts(at).map((p) => [p.type, Number(p.value)]));
+
+/** The instant a Pacific clock time falls on, on a given Pacific day. Summer and winter time are both handled. */
+function pacific(year: number, month: number, day: number, hhmm: string): Date {
+  const [h, m] = hhmm.split(":").map(Number);
+  const wanted = Date.UTC(year, month - 1, day, h, m);
+  let at = wanted;
+  for (let i = 0; i < 2; i++) {
+    const p = zoneParts(new Date(at));
+    at -= Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - wanted;
+  }
+  return new Date(at);
+}
+
+/** The next posting time on a channel that is after a given moment and has no post booked in it yet. */
+async function nextSlot(channel: Channel, after: Date): Promise<Date | null> {
+  const times = (await setting(`social_${channel}_times`, TIMES[channel])).split(",").map((t) => t.trim()).filter((t) => /^\d{1,2}:\d{2}$/.test(t)).sort();
+  const { data: booked } = await db.from("posts").select("scheduled_for").eq("channel", channel).in("status", ["scheduled", "posted"]).gte("scheduled_for", after.toISOString()).limit(500);
+  const taken = new Set((booked ?? []).map((b: any) => new Date(b.scheduled_for).getTime()));
+  for (let i = 0; i < 90; i++) {
+    const p = zoneParts(new Date(after.getTime() + i * 86400_000));
+    for (const hhmm of times) {
+      const slot = pacific(p.year, p.month, p.day, hhmm);
+      if (slot.getTime() > after.getTime() && !taken.has(slot.getTime())) return slot;
+    }
+  }
+  return null;
+}
+
+/** Files one story's video with Buffer on one channel: as a draft, or booked to publish at a set time. */
+async function file(channel: Channel, topic: any, videoPath: string, coverPath: string | null, thumb: number, turn: number | null, due: Date | null = null) {
   const { data: have } = await db.from("posts").select("id, buffer_post_id").eq("topic_id", topic.id).eq("channel", channel).maybeSingle();
   if (have?.buffer_post_id) return { channel, ok: true, already: true, buffer_post_id: have.buffer_post_id };
   const channelId = await setting(`social_${channel}_channel`, "");
@@ -197,12 +232,12 @@ async function file(channel: Channel, topic: any, videoPath: string, coverPath: 
   try {
     const data = await buffer(
       `mutation($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id status } } ... on MutationError { message } } }`,
-      { input: { channelId, text, schedulingType: "automatic", mode: "addToQueue", saveToDraft: !publish, source: "pliny", assets: [{ video: { url, metadata: { thumbnailOffset: thumb } } }], metadata } },
+      { input: { channelId, text, schedulingType: "automatic", ...(due ? { mode: "customScheduled", dueAt: due.toISOString() } : { mode: "addToQueue", saveToDraft: true }), source: "pliny", assets: [{ video: { url, metadata: { thumbnailOffset: thumb } } }], metadata } },
     );
     const made = data.createPost;
     if (!made?.post?.id) throw new Error(`Buffer: ${made?.message ?? "no post came back"}`);
-    await db.from("posts").update({ status: publish ? "scheduled" : "draft", buffer_post_id: made.post.id, error: null }).eq("id", id);
-    return { channel, ok: true, drafted: !publish, queued: publish, buffer_post_id: made.post.id };
+    await db.from("posts").update({ status: due ? "scheduled" : "draft", scheduled_for: due ? due.toISOString() : null, buffer_post_id: made.post.id, error: null }).eq("id", id);
+    return { channel, ok: true, drafted: !due, goes_out: due ? due.toISOString() : null, buffer_post_id: made.post.id };
   } catch (err) {
     await db.from("posts").update({ error: String(err).slice(0, 500) }).eq("id", id);
     return { channel, ok: false, error: String(err).slice(0, 500) };
@@ -224,7 +259,14 @@ async function rendered(body: Record<string, unknown>) {
   // The setting social_publish is the off switch: set it to "off" and everything is filed as a draft again.
   const publish = body.publish === true && (await setting("social_publish", "on")) !== "off";
   const results = [];
-  for (const channel of CHANNELS) results.push(await file(channel, post.topics, videoPath, `${post.id}/cover.jpg`, thumb, turn, publish));
+  // Instagram takes its next free time, at least twenty minutes out so Buffer has time to fetch the video.
+  // YouTube takes its next free time after that, so the same story reaches YouTube a little later.
+  let after = new Date(Date.now() + 20 * 60_000);
+  for (const channel of CHANNELS) {
+    const due = publish ? await nextSlot(channel, after) : null;
+    if (due) after = due;
+    results.push(await file(channel, post.topics, videoPath, `${post.id}/cover.jpg`, thumb, turn, due));
+  }
   const failed = results.filter((r) => !r.ok);
   return json({ ok: failed.length === 0, results }, failed.length ? 502 : 200);
 }
@@ -261,6 +303,7 @@ Deno.serve(async (req: Request) => {
     if (body.action === "pair") return await pair();
     if (body.action === "sync") return json(await sync());
     if (body.action === "state") return await state();
+    if (body.action === "slots") return json({ instagram: await nextSlot("instagram", new Date()), youtube: await nextSlot("youtube", new Date()) });
     return json({ error: "Unknown action." }, 400);
   } catch (err) {
     return json({ error: String(err).slice(0, 500) }, 500);
