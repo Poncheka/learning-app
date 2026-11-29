@@ -1,0 +1,12 @@
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
+const src = readFileSync('supabase/functions/lesson/plan.ts','utf8');
+const out = join(mkdtempSync(join(tmpdir(),'p-')),'p.mjs');
+writeFileSync(out, ts.transpileModule(src,{compilerOptions:{module:'esnext',target:'es2022'}}).outputText);
+const P = await import(pathToFileURL(out));
+const { readPlans } = await import(pathToFileURL(process.cwd()+'/scripts/telling-report.mjs'));
+const plan = readPlans().find(p=>p.id.startsWith('e821fb27'));
+const t = P.tellStory(plan.outline,5);
+console.log(plan.outline.map((c,i)=>i+':'+c.title+' needs '+JSON.stringify(c.needs)).join('\n'));
+console.log(JSON.stringify(t.told.map(x=>({c:x.chapter,f:x.folded,b:x.bridges,m:x.minutes}))));

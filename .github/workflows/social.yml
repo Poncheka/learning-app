@@ -1,0 +1,47 @@
+# Makes one Reel from a saved story and files it with Buffer as a draft. Nothing is published from here.
+# Run by hand for now (Actions > Social post > Run workflow). The schedule is added once drafts are being reviewed.
+name: Social post
+
+on:
+  workflow_dispatch:
+    inputs:
+      open:
+        description: "How the Reel opens: cold or classic"
+        default: cold
+      speed:
+        description: "Playback speed, for example 1 or 1.1"
+        default: "1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: social
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: social
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install what the render needs
+        run: |
+          sudo apt-get update -y && sudo apt-get install -y ffmpeg
+          pip install faster-whisper numpy
+          npm install
+      - name: Make the post
+        env:
+          SOCIAL_TOKEN: ${{ secrets.SOCIAL_TOKEN }}
+          OPEN: ${{ inputs.open }}
+          SPEED: ${{ inputs.speed }}
+        run: node scripts/post.mjs

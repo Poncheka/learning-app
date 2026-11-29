@@ -1,0 +1,20 @@
+{
+  "name": "pliny-social",
+  "private": true,
+  "type": "module",
+  "description": "Renders Pliny's Reels from saved stories. See README.md.",
+  "scripts": {
+    "post": "node scripts/post.mjs",
+    "check": "tsc -p ."
+  },
+  "dependencies": {
+    "remotion": "^4.0.547",
+    "@remotion/cli": "^4.0.547",
+    "@remotion/renderer": "^4.0.547",
+    "@remotion/bundler": "^4.0.547",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^7.0.2",
+    "@types/react": "^19.3.3"
+  }
+}

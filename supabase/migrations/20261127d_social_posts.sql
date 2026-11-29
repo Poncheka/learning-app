@@ -54,3 +54,8 @@ best as (
 update public.topics t set public_lesson_id = best.id from best where best.topic_id = t.id and t.status = 'ready' and t.public_lesson_id is null;
 
 -- To undo: update public.topics set public_lesson_id = null; drop table public.page_events; drop table public.posts;
+
+-- Added 29 Nov 2026: where rendered Reels and covers are kept (public, so Buffer and Instagram can fetch them),
+-- and which Buffer channel is Pliny's Instagram.
+insert into storage.buckets (id, name, public) values ('social', 'social', true) on conflict (id) do nothing;
+insert into public.settings (key, value, note) values ('social_instagram_channel', '6b0a36b08541f09ecbcc1cbf', 'The Buffer channel id of the itspliny Instagram account. Reels are filed there as drafts.') on conflict (key) do nothing;
