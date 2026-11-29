@@ -26,3 +26,7 @@ verify_jwt = false
 # The social job sends its own password (x-social-token), checked inside the function.
 [functions.social]
 verify_jwt = false
+
+# The public list behind itspliny.com/watch. Read only.
+[functions.watch]
+verify_jwt = false

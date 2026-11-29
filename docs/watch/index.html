@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stories from our videos. Pliny</title>
+<meta name="description" content="Find the story you just watched and hear how it ends. True stories, told in a few minutes.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pliny">
+<meta property="og:title" content="Stories from our videos. Pliny">
+<meta property="og:description" content="Find the story you just watched and hear how it ends.">
+<meta property="og:url" content="https://itspliny.com/watch/">
+<meta property="og:image" content="https://itspliny.com/cover.png">
+<meta name="theme-color" content="#F7F7F4">
+<link rel="preconnect" href="https://ctssexvgotcdbuvlkrou.supabase.co" crossorigin>
+<script>
+// The list is asked for before anything else loads, so the stories show sooner.
+window.PLINY_WATCH = fetch('https://ctssexvgotcdbuvlkrou.supabase.co/functions/v1/watch').then(function (r) { return r.json(); });
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root { --ink: #17191B; --paper: #F7F7F4; --line: #D9D9D3; --soft: #3A3D40; --mute: #66696B; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: Inter, system-ui, sans-serif; }
+a { color: var(--ink); text-decoration: none; }
+.wrap { max-width: 560px; margin: 0 auto; min-height: 100vh; }
+.top { padding: 16px 20px 12px; padding-top: max(16px, env(safe-area-inset-top)); display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+.mark { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 26px; letter-spacing: -1.2px; }
+.pill { height: 40px; padding: 0 16px; border-radius: 20px; border: 1.5px solid var(--ink); background: #fff; display: flex; align-items: center; font-size: 14px; font-weight: 600; }
+.head { padding: 20px 20px 6px; }
+h1 { margin: 0; font-family: 'Instrument Serif', serif; font-weight: 400; font-size: 38px; line-height: 1; }
+.head p { margin: 8px 0 0; font-size: 14px; color: var(--soft); }
+.find { padding: 12px 20px 4px; }
+.find input { width: 100%; height: 44px; padding: 0 14px; border: 1.5px solid var(--ink); border-radius: 0; background: #fff; font: inherit; font-size: 16px; color: var(--ink); -webkit-appearance: none; appearance: none; }
+.find input::placeholder { color: var(--mute); }
+.find input:focus { outline: 3px solid #EFFF00; outline-offset: 0; }
+.tags { display: flex; gap: 8px; padding: 10px 20px 6px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.tags::-webkit-scrollbar { display: none; }
+.tag { flex: none; height: 34px; padding: 0 14px; border-radius: 17px; border: 1.5px solid var(--ink); background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; white-space: nowrap; }
+.tag[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.list { padding: 0 20px 40px; }
+.row { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.thumb { width: 84px; height: 112px; flex: none; overflow: hidden; background: var(--line); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.meta { font-size: 11px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: var(--mute); }
+.title { font-family: 'Instrument Serif', serif; font-size: 21px; line-height: 1.05; }
+.cta { font-size: 13px; font-weight: 700; }
+.play { width: 44px; height: 44px; border-radius: 22px; background: var(--ink); color: var(--paper); display: flex; align-items: center; justify-content: center; flex: none; }
+.note { padding: 28px 0; font-size: 15px; color: var(--soft); }
+.note a { font-weight: 700; text-decoration: underline; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a class="mark" href="/" id="home">pliny.</a><a class="pill" href="/" id="join">Join waitlist</a></div>
+  <div class="head"><h1>Stories from <em>our videos.</em></h1><p>Newest first. Find the one you just watched and hear how it ends.</p></div>
+  <div class="find" id="find" hidden><input id="q" type="search" placeholder="Search stories" aria-label="Search stories" autocomplete="off"></div>
+  <div class="tags" id="tags" hidden></div>
+  <div class="list" id="list"><p class="note">Loading the stories.</p></div>
+</div>
+<script>
+(function () {
+  // Where the visitor came from rides along to the story page, so plays can be counted by source.
+  var src = (new URLSearchParams(location.search).get('src') || 'watch').replace(/[^a-z0-9_-]/gi, '').slice(0, 60) || 'watch';
+  var list = document.getElementById('list'), tags = document.getElementById('tags'), find = document.getElementById('find'), q = document.getElementById('q');
+  document.getElementById('join').href = '/?src=' + encodeURIComponent(src);
+  var stories = [], tag = '';
+
+  function el(name, cls, text) { var n = document.createElement(name); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function nice(t) { t = String(t || '').trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : ''; }
+  function when(iso) {
+    var then = new Date(iso), now = new Date();
+    var days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(then.getFullYear(), then.getMonth(), then.getDate())) / 86400000);
+    if (days <= 0) return 'Posted today';
+    if (days === 1) return 'Yesterday';
+    if (days < 30) return days + ' days ago';
+    return then.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
+  function draw() {
+    var words = q.value.trim().toLowerCase();
+    var shown = stories.filter(function (s) { return (!tag || s.tag === tag) && (!words || s.title.toLowerCase().indexOf(words) >= 0 || s.tag.toLowerCase().indexOf(words) >= 0); });
+    list.textContent = '';
+    if (!shown.length) { list.appendChild(el('p', 'note', stories.length ? 'No stories match that.' : 'The first stories are on their way. Check back soon.')); return; }
+    shown.forEach(function (s) {
+      var a = el('a', 'row');
+      a.href = '/s/' + s.slug + '/?src=' + encodeURIComponent(src);
+      var thumb = el('div', 'thumb');
+      if (s.cover) { var img = el('img'); img.src = s.cover; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; thumb.appendChild(img); }
+      var w = el('span', 'words');
+      w.appendChild(el('span', 'meta', (s.tag ? s.tag + '. ' : '') + when(s.at)));
+      w.appendChild(el('span', 'title', s.title));
+      w.appendChild(el('span', 'cta', 'Hear how it ends'));
+      var play = el('span', 'play');
+      play.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>';
+      a.appendChild(thumb); a.appendChild(w); a.appendChild(play);
+      list.appendChild(a);
+    });
+  }
+
+  function chips() {
+    var names = [];
+    stories.forEach(function (s) { if (s.tag && names.indexOf(s.tag) < 0) names.push(s.tag); });
+    if (names.length < 2) return;
+    names.sort();
+    ['All'].concat(names).forEach(function (name) {
+      var b = el('button', 'tag', name);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', name === 'All' ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        tag = name === 'All' ? '' : name;
+        Array.prototype.forEach.call(tags.children, function (c) { c.setAttribute('aria-pressed', c === b ? 'true' : 'false'); });
+        draw();
+      });
+      tags.appendChild(b);
+    });
+    tags.hidden = false;
+  }
+
+  window.PLINY_WATCH.then(function (d) {
+    stories = (d && d.stories || []).map(function (s) { return { slug: s.slug, title: String(s.title || ''), tag: nice(s.tag), cover: s.cover, at: s.at }; });
+    // Search and the tag row only earn their space once there is a real list to narrow.
+    if (stories.length >= 6) find.hidden = false;
+    chips();
+    draw();
+  }).catch(function () {
+    list.textContent = '';
+    var p = el('p', 'note', 'The stories did not load. Check your connection and ');
+    var again = el('a', null, 'try again'); again.href = location.href;
+    p.appendChild(again); p.appendChild(document.createTextNode('.'));
+    list.appendChild(p);
+  });
+  q.addEventListener('input', draw);
+})();
+</script>
+</body>
+</html>
