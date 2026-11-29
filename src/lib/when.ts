@@ -8,3 +8,9 @@ export function whenOpens(iso: string | null | undefined): string {
   const sameDay = at.toDateString() === today.toDateString();
   return sameDay ? `at ${time}` : `tomorrow at ${time}`;
 }
+
+/** A title set as a sentence: it gets a full stop unless it already ends in its own punctuation ("Why did people sell their wives?"). */
+export function stopped(title: string | null | undefined): string {
+  const t = (title ?? '').trim();
+  return !t || /[.?!\u2026]["'\u201d\u2019)]?$/.test(t) ? t : t + '.';
+}

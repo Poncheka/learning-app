@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Em, Icon, RoundButton, Screen, Serif, TagLabel, Wordmark } from '@/components/ui';
 import { lessonTag } from '@/lib/api';
+import { stopped } from '@/lib/when';
 import { usePlayer } from '@/state/player';
 import { colors, fonts } from '@/theme';
 
@@ -39,7 +40,7 @@ export default function Chapters() {
         {words[count] ?? count} <Em>{count === 1 ? 'chapter.' : 'chapters.'}</Em>
       </Serif>
       <Text style={styles.sub}>
-        {lesson.title}. {lesson.chosen_minutes} min
+        {stopped(lesson.title)} {lesson.chosen_minutes} min
       </Text>
 
       <ScrollView style={styles.list} contentContainerStyle={{ paddingBottom: 12 }}>

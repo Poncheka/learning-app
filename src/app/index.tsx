@@ -35,5 +35,6 @@ const styles = StyleSheet.create({
   bar: { position: 'absolute', top: 190, left: -30, width: 150, height: 26, backgroundColor: colors.yellow },
   star: { position: 'absolute', top: 150, right: 60 },
   name: { fontFamily: fonts.display, fontSize: 118, lineHeight: 118, letterSpacing: -7, color: colors.ink, marginBottom: -4 },
-  line: { fontFamily: fonts.serifItalic, fontSize: 46, lineHeight: 46, color: colors.ink, marginTop: 14, marginBottom: 40 },
+  // An italic g reaches left of its box and below the line. On iPhone anything outside the box is cut, so the line gets room on both sides.
+  line: { fontFamily: fonts.serifItalic, fontSize: 46, lineHeight: 50, color: colors.ink, marginTop: 10, marginBottom: 30, marginLeft: -10, paddingLeft: 10, paddingBottom: 8 },
 });

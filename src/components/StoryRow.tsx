@@ -21,7 +21,7 @@ export function StoryRow({ lesson, onPlay, onRemove, onUnlike, onMore }: { lesso
   return (
     <SwipeAway label="Remove" onAway={onRemove}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${lesson.title}. ${part ?? 'Play'}`} onPress={onPlay} style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}>
-        <CoverTile id={lesson.id} size={60} />
+        <CoverTile id={lesson.id} size={60} cover={lesson.cover} />
         <View style={{ flex: 1 }}>
           <Text style={styles.title} numberOfLines={3}>
             {lesson.title}

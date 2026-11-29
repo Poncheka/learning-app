@@ -41,6 +41,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { STORY_BRIEF_TEXT } from "./house-style.ts";
 import { type Chapter, chapterLengths, fullMinutes, hasBeats, isBlueprint, keepCorrection, keepRevision, minutesOf, pickChapters, previousTelling, readingRate, revisePremise, sameSubject, tellStory, chosenTitle, isResearchGap, toldBefore, mergeShortChapters } from "./plan.ts";
+import { coverBrief, readCover } from "./cover.ts";
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -1565,9 +1566,11 @@ async function planTopic(asked: string, proposed?: any, force = false, wanted?: 
     // A story picked from an Explore headline is planned to keep that headline's promise.
     const chosen = typeof topic.card === "string" && topic.card.trim() ? `The listener chose this story from the headline: "${topic.card.trim()}"\n` : "";
     const planInput = `Subject: ${asked}\n${chosen}\n` + sources.map((s) => `=== ${s.title} ===\n${s.text}`).join("\n\n");
+    // The story's cover is designed in this same call, so it costs no extra call. "cover_art" off leaves the stock covers.
+    const brief = plannerBrief(houseStyle, engine) + ((await setting("cover_art", "on")) === "on" ? coverBrief(topic.id) : "");
     if (later) {
       // The same single call, started on OpenAI's side. A later request collects it (see refill).
-      const call = await askLater("planning the story", WRITER_MODEL, plannerBrief(houseStyle, engine), planInput);
+      const call = await askLater("planning the story", WRITER_MODEL, brief, planInput);
       const { data: started } = await db
         .from("topics")
         .update({ status: "preparing", stage: "planning", sources: sources.map(({ title, url }) => ({ title, url })), review: { plan_call: call, plan_began: began, engine } })
@@ -1576,7 +1579,7 @@ async function planTopic(asked: string, proposed?: any, force = false, wanted?: 
         .single();
       return started;
     }
-    const planText = await ask("planning the story", WRITER_MODEL, plannerBrief(houseStyle, engine), planInput, true);
+    const planText = await ask("planning the story", WRITER_MODEL, brief, planInput, true);
     return await savePlan(topic, asked, planText, sources, engine, began);
   } catch (err) {
     const message = err instanceof Problem ? `${err.message} ${err.detail ?? ""}`.trim() : String(err);
@@ -1601,6 +1604,8 @@ async function savePlan(topic: any, asked: string, planText: string, sources: { 
     }
     const story: Story = plan.story && typeof plan.story === "object" ? (plan.story as Story) : {};
     if (engine === 2) story.engine = 2;
+    // The cover is kept only if it passes every drawing rule. Otherwise the app shows a stock cover, as before.
+    const drawn = readCover(plan.cover, topic.id);
     const { data: planned, error: saveError } = await db
       .from("topics")
       .update({
@@ -1613,7 +1618,8 @@ async function savePlan(topic: any, asked: string, planText: string, sources: { 
         source_notes: facts,
         outline,
         story,
-        review: { plan_seconds: Math.round((Date.now() - began) / 1000), plan_title: text(plan.title) || null, ...(topic.card ? { headline_holds: plan.headline_holds === true } : {}) },
+        cover: drawn.cover,
+        review: { plan_seconds: Math.round((Date.now() - began) / 1000), plan_title: text(plan.title) || null, ...(drawn.problems.length ? { cover_problems: drawn.problems.slice(0, 4) } : {}), ...(topic.card ? { headline_holds: plan.headline_holds === true } : {}) },
       })
       .eq("id", topic.id)
       .select()
@@ -1706,6 +1712,8 @@ function describeTopic(topic: any) {
     hook: topic.hook,
     // The interest this topic grew out of. "Off the map" marks a wildcard.
     tag: topic.tag ?? null,
+    // The story's own cover as a list of shapes, or null for a stock cover.
+    cover: topic.cover ?? null,
     // The Explore headline this story was picked from, when the research could not carry it and the
     // story was retitled. The app says so, so a different title never appears without a word.
     picked_headline: typeof topic.card === "string" && topic.card.trim() && topic.card.trim() !== String(topic.title ?? "").trim() ? topic.card.trim() : null,
@@ -1728,10 +1736,11 @@ function describeTopic(topic: any) {
 async function unplayedTopics(): Promise<any[]> {
   // Stories are shared, but which ones a person has played or swiped away is their own. Read
   // as that person, the lessons and dismissals that come back are only theirs.
-  const { data } = await mine().from("topics").select("*, lessons(id, user_id), dismissals(topic_id, user_id)").eq("status", "ready").order("prepared_at", { ascending: false }).limit(300);
+  const { data } = await mine().from("topics").select("*, lessons(id, user_id, heard_position), dismissals(topic_id, user_id)").eq("status", "ready").order("prepared_at", { ascending: false }).limit(300);
   // The scheduled job reads on a person's behalf without their pass, so "theirs" is also checked here by name.
   const theirs = (rows: any[] | null) => (rows ?? []).filter((r: any) => !me() || r.user_id === me());
-  const unheard = (data ?? []).filter((t: any) => theirs(t.lessons).length === 0 && theirs(t.dismissals).length === 0);
+  // A start that never reached sound leaves a lesson nobody heard. That story is still waiting to be heard.
+  const unheard = (data ?? []).filter((t: any) => theirs(t.lessons).filter((l: any) => l.heard_position != null).length === 0 && theirs(t.dismissals).length === 0);
   if (!me()) return unheard;
   // A subject they have already heard or swiped away is not offered again under another title.
   const [{ data: heardRows }, { data: goneRows }] = await Promise.all([
@@ -1816,14 +1825,26 @@ async function openingStep(): Promise<boolean> {
 }
 
 async function listTopics() {
-  const topics = (await unplayedTopics()).slice(0, 6).map(describeTopic);
+  const all = await unplayedTopics();
+  const topics = all.slice(0, 6).map(describeTopic);
   if (!me()) return { topics };
+  // Their own finished stories that did not fit on the page. They move up as the ones showing are played or swiped away.
+  const waiting = all.slice(6).filter((t: any) => t._rank === 0);
+  const more = waiting.length;
+  // The same stories, for the Queue list on Listen, without the heavy planning notes a list has no use for.
+  const rest = waiting.slice(0, 40).map((t: any) => {
+    const { story: _story, review: _review, sources: _sources, ...light } = describeTopic(t) as any;
+    return light;
+  });
+  // What they picked in Explore that is not ready yet, oldest first, so Listen can show it on its way.
+  const { data: lined } = await service.from("topics").select("id, title, card, tag, status").eq("proposed_for", me()).not("queued_at", "is", null).in("status", ["proposed", "preparing"]).order("queued_at").limit(12);
+  const queue = ((lined ?? []) as any[]).map((t) => ({ id: t.id, title: (typeof t.card === "string" && t.card.trim()) || t.title, tag: t.tag ?? null, state: t.status === "preparing" ? "preparing" : "waiting" }));
   // Where they stand against today's allowance of new stories, so the app can say so plainly
   // instead of going quiet. The allowance is the last 24 hours, so it opens up again a story at a time.
   const { data: today } = await service.from("topics").select("proposed_at").eq("proposed_for", me()).gt("proposed_at", new Date(Date.now() - 86_400_000).toISOString()).in("status", ["ready", "preparing", "failed"]).order("proposed_at").limit(100);
   const made = (today ?? []).length;
   const first = today?.[0]?.proposed_at;
-  return { topics, limit: { made_today: made, per_day: DAILY_NEW, opens_at: made >= DAILY_NEW && first ? new Date(Date.parse(first) + 86_400_000).toISOString() : null } };
+  return { topics, more, rest, queue, limit: { made_today: made, per_day: DAILY_NEW, opens_at: made >= DAILY_NEW && first ? new Date(Date.parse(first) + 86_400_000).toISOString() : null } };
 }
 
 // ---------- Interests and topic suggestions ----------

@@ -70,7 +70,7 @@ const styles = StyleSheet.create({
   disc: { position: 'absolute', top: -130, right: -130, width: 320, height: 320, borderRadius: 160, backgroundColor: colors.vermilion },
   bar: { position: 'absolute', top: 150, left: -30, width: 130, height: 24, backgroundColor: colors.yellow },
   name: { fontFamily: fonts.display, fontSize: 104, lineHeight: 104, letterSpacing: -6, color: colors.ink, marginBottom: -6 },
-  line: { fontFamily: fonts.serifItalic, fontSize: 38, lineHeight: 40, color: colors.ink, marginTop: 10, marginBottom: 28 },
+  line: { fontFamily: fonts.serifItalic, fontSize: 38, lineHeight: 42, color: colors.ink, marginTop: 8, marginBottom: 20, marginLeft: -10, paddingLeft: 10, paddingBottom: 8 },
   label: { fontFamily: fonts.bodySemi, fontSize: 12, letterSpacing: 2.5, textTransform: 'uppercase', color: colors.ink, marginBottom: 10 },
   input: { height: 64, borderRadius: 32, borderWidth: 1.5, borderColor: colors.ink, backgroundColor: colors.white, paddingHorizontal: 26, fontFamily: fonts.body, fontSize: 18, color: colors.ink, marginBottom: 16 },
   foot: { minHeight: 64, paddingTop: 10 },

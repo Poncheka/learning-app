@@ -34,7 +34,7 @@ export function StoryMenu({ lesson, onChoose, onClose, onClosed }: { lesson: Les
     <BottomSheet open={Boolean(lesson)} onClose={onClose} onClosed={onClosed}>
       {shown ? (
         <View style={styles.head}>
-          <CoverTile id={shown.id} size={48} />
+          <CoverTile id={shown.id} size={48} cover={shown.cover} />
           <Text style={styles.title} numberOfLines={2}>
             {shown.title}
           </Text>

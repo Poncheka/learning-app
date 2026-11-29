@@ -8,6 +8,7 @@ import { StyleSheet, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
 import { cardBackgrounds, type CardBackground } from '@/components/cardBackgrounds';
+import { coverBackground, type Cover } from '@/components/storyCover';
 import { colors } from '@/theme';
 
 function hash(text: string): number {
@@ -18,9 +19,15 @@ function hash(text: string): number {
 
 /** One background per id, in order, honoring the two rules above. */
 /** `strong` leaves out the paper-colored backgrounds, which vanish on a page of the same color when a card stands alone. */
-export function pickBackgrounds(ids: string[], strong = false): CardBackground[] {
+export function pickBackgrounds(ids: string[], strong = false, covers: (Cover | null | undefined)[] = []): CardBackground[] {
   const picked: CardBackground[] = [];
-  for (const id of ids) {
+  for (const [at, id] of ids.entries()) {
+    // A story with a cover of its own always wears it.
+    const own = coverBackground(id, covers[at]);
+    if (own) {
+      picked.push(own);
+      continue;
+    }
     const start = hash(id) % cardBackgrounds.length;
     let choice = cardBackgrounds[start];
     for (let step = 0; step < cardBackgrounds.length; step++) {
@@ -47,9 +54,9 @@ export function colorFor(id: string): string {
  * A small square of a background's artwork, for the Library. The drawings keep their
  * shapes in the right hand end, so the square is cut from there: pattern, not flat color.
  */
-export function CoverTile({ id, size, art }: { id: string; size: number; art?: number }) {
-  // `art` picks a background by number, as the server does for a shared story, so all three match.
-  const background = cardBackgrounds[art !== undefined ? art % cardBackgrounds.length : hash(id) % cardBackgrounds.length];
+export function CoverTile({ id, size, art, cover }: { id: string; size: number; art?: number; cover?: Cover | null }) {
+  // A story's own cover comes first. `art` picks a stock background by number, as the server does for a shared story, so all three match.
+  const background = coverBackground(id, cover) ?? cardBackgrounds[art !== undefined ? art % cardBackgrounds.length : hash(id) % cardBackgrounds.length];
   return (
     <View style={{ width: size, height: size, overflow: 'hidden', backgroundColor: background.background }}>
       <SvgXml xml={background.xml} width={(size * 684) / 300} height={size} style={{ position: 'absolute', top: 0, right: 0 }} pointerEvents="none" />

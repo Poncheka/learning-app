@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: https://itspliny.com
     steps:
       - uses: actions/checkout@v6
       - name: Copy the site and write the story pages
@@ -37,5 +37,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
+      # GitHub sometimes cannot find the upload a moment after it was made ("No artifacts named
+      # github-pages"). The upload is there, so the deploy is tried again after a short wait.
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - name: Wait before trying the deploy again
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 45
+      - name: Deploy, second try
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4

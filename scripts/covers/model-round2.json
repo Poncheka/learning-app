@@ -1,0 +1,506 @@
+[
+ {
+  "id": "e1debb61-5edd-4d94-9706-b5df38e4c7cd",
+  "title": "The octopus that carries a coconut",
+  "text": "{\"idea\":\"two coconut-shell rims nested for carrying\",\"bg\":\"ink\",\"shapes\":[{\"t\":\"ring\",\"x\":70,\"y\":88,\"r\":100,\"w\":28,\"c\":\"paper\",\"dash\":false},{\"t\":\"ring\",\"x\":113,\"y\":118,\"r\":83,\"w\":26,\"c\":\"yellow\",\"dash\":false},{\"t\":\"circle\",\"x\":183,\"y\":183,\"r\":12,\"c\":\"coral\"}]}",
+  "input_tokens": 974,
+  "output_tokens": 439,
+  "reasoning_tokens": 336,
+  "usd": 0.0033645,
+  "bg": "ink",
+  "cover": {
+   "idea": "two coconut-shell rims nested for carrying",
+   "bg": "ink",
+   "shapes": [
+    {
+     "t": "ring",
+     "x": 70,
+     "y": 88,
+     "r": 100,
+     "w": 28,
+     "c": "paper",
+     "dash": false
+    },
+    {
+     "t": "ring",
+     "x": 113,
+     "y": 118,
+     "r": 83,
+     "w": 26,
+     "c": "yellow",
+     "dash": false
+    },
+    {
+     "t": "circle",
+     "x": 183,
+     "y": 183,
+     "r": 12,
+     "c": "coral"
+    }
+   ]
+  },
+  "bad": []
+ },
+ {
+  "id": "af967aa4-0f06-4ef9-85fb-e46d32faedd9",
+  "title": "The man who sold the Brooklyn Bridge",
+  "text": "{\"idea\":\"a toll barrier across a bridge deck\",\"bg\":\"yellow\",\"shapes\":[{\"t\":\"bar\",\"x\":22,\"y\":-20,\"w\":28,\"h\":205,\"c\":\"ink\"},{\"t\":\"bar\",\"x\":150,\"y\":-20,\"w\":28,\"h\":205,\"c\":\"ink\"},{\"t\":\"bar\",\"x\":0,\"y\":88,\"w\":200,\"h\":42,\"c\":\"ink\"},{\"t\":\"bar\",\"x\":94,\"y\":75,\"w\":12,\"h\":68,\"c\":\"red\"}]}",
+  "input_tokens": 976,
+  "output_tokens": 413,
+  "reasoning_tokens": 289,
+  "usd": 0.00321,
+  "bg": "yellow",
+  "cover": {
+   "idea": "a toll barrier across a bridge deck",
+   "bg": "yellow",
+   "shapes": [
+    {
+     "t": "bar",
+     "x": 22,
+     "y": -20,
+     "w": 28,
+     "h": 205,
+     "c": "ink"
+    },
+    {
+     "t": "bar",
+     "x": 150,
+     "y": -20,
+     "w": 28,
+     "h": 205,
+     "c": "ink"
+    },
+    {
+     "t": "bar",
+     "x": 0,
+     "y": 88,
+     "w": 200,
+     "h": 42,
+     "c": "ink"
+    },
+    {
+     "t": "bar",
+     "x": 94,
+     "y": 75,
+     "w": 12,
+     "h": 68,
+     "c": "red"
+    }
+   ]
+  },
+  "bad": []
+ },
+ {
+  "id": "0b148cce-35c2-4c43-b92f-705c5434d9e0",
+  "title": "A doctor ate soup in a coffin",
+  "text": "{\"idea\":\"a buried coffin wired to an alarm above ground\",\"bg\":\"paper\",\"shapes\":[{\"t\":\"bar\",\"x\":0,\"y\":130,\"w\":162,\"h\":70,\"c\":\"ink\"},{\"t\":\"bar\",\"x\":0,\"y\":105,\"w\":200,\"h\":10,\"c\":\"ink\"},{\"t\":\"bar\",\"x\":143,\"y\":36,\"w\":10,\"h\":102,\"c\":\"ink\"},{\"t\":\"circle\",\"x\":148,\"y\":30,\"r\":14,\"c\":\"red\"}]}",
+  "input_tokens": 974,
+  "output_tokens": 522,
+  "reasoning_tokens": 402,
+  "usd": 0.0038625,
+  "bg": "paper",
+  "cover": {
+   "idea": "a buried coffin wired to an alarm above ground",
+   "bg": "paper",
+   "shapes": [
+    {
+     "t": "bar",
+     "x": 0,
+     "y": 130,
+     "w": 162,
+     "h": 70,
+     "c": "ink"
+    },
+    {
+     "t": "bar",
+     "x": 0,
+     "y": 105,
+     "w": 200,
+     "h": 10,
+     "c": "ink"
+    },
+    {
+     "t": "bar",
+     "x": 143,
+     "y": 36,
+     "w": 10,
+     "h": 102,
+     "c": "ink"
+    },
+    {
+     "t": "circle",
+     "x": 148,
+     "y": 30,
+     "r": 14,
+     "c": "red"
+    }
+   ]
+  },
+  "bad": []
+ },
+ {
+  "id": "768a94ca-d6b8-4e25-87b7-d7f22af50faa",
+  "title": "The sewer alligators that became a legend",
+  "text": "{\"idea\":\"one alligator eye in a sewer slit\",\"bg\":\"red\",\"shapes\":[{\"t\":\"bar\",\"x\":0,\"y\":0,\"w\":200,\"h\":72,\"c\":\"ink\"},{\"t\":\"bar\",\"x\":0,\"y\":140,\"w\":200,\"h\":60,\"c\":\"ink\"},{\"t\":\"wedge\",\"x\":0,\"y\":100,\"w\":140,\"h\":40,\"dir\":\"right\",\"c\":\"ink\"},{\"t\":\"bar\",\"x\":160,\"y\":65,\"w\":18,\"h\":82,\"c\":\"ink\"},{\"t\":\"circle\",\"x\":54,\"y\":112,\"r\":9,\"c\":\"yellow\"}]}",
+  "input_tokens": 979,
+  "output_tokens": 659,
+  "reasoning_tokens": 511,
+  "usd": 0.00468825,
+  "bg": "red",
+  "cover": {
+   "idea": "one alligator eye in a sewer slit",
+   "bg": "red",
+   "shapes": [
+    {
+     "t": "bar",
+     "x": 0,
+     "y": 0,
+     "w": 200,
+     "h": 72,
+     "c": "ink"
+    },
+    {
+     "t": "bar",
+     "x": 0,
+     "y": 140,
+     "w": 200,
+     "h": 60,
+     "c": "ink"
+    },
+    {
+     "t": "wedge",
+     "x": 0,
+     "y": 100,
+     "w": 140,
+     "h": 40,
+     "dir": "right",
+     "c": "ink"
+    },
+    {
+     "t": "bar",
+     "x": 160,
+     "y": 65,
+     "w": 18,
+     "h": 82,
+     "c": "ink"
+    },
+    {
+     "t": "circle",
+     "x": 54,
+     "y": 112,
+     "r": 9,
+     "c": "yellow"
+    }
+   ]
+  },
+  "bad": []
+ },
+ {
+  "id": "7d68cc7a-6a03-4b99-bca7-c024563ec072",
+  "title": "The alchemist who made light from urine",
+  "text": "{\"idea\":\"glowing residue at the bottom of a furnace\",\"bg\":\"coral\",\"shapes\":[{\"t\":\"bar\",\"x\":0,\"y\":155,\"w\":200,\"h\":45,\"c\":\"ink\"},{\"t\":\"half\",\"x\":100,\"y\":155,\"r\":100,\"dir\":\"up\",\"c\":\"ink\"},{\"t\":\"ring\",\"x\":100,\"y\":132,\"r\":25,\"w\":4,\"c\":\"yellow\",\"dash\":false},{\"t\":\"circle\",\"x\":100,\"y\":132,\"r\":11,\"c\":\"yellow\"}]}",
+  "input_tokens": 973,
+  "output_tokens": 385,
+  "reasoning_tokens": 260,
+  "usd": 0.00303975,
+  "bg": "coral",
+  "cover": {
+   "idea": "glowing residue at the bottom of a furnace",
+   "bg": "coral",
+   "shapes": [
+    {
+     "t": "bar",
+     "x": 0,
+     "y": 155,
+     "w": 200,
+     "h": 45,
+     "c": "ink"
+    },
+    {
+     "t": "half",
+     "x": 100,
+     "y": 155,
+     "r": 100,
+     "dir": "up",
+     "c": "ink"
+    },
+    {
+     "t": "ring",
+     "x": 100,
+     "y": 132,
+     "r": 25,
+     "w": 4,
+     "c": "yellow",
+     "dash": false
+    },
+    {
+     "t": "circle",
+     "x": 100,
+     "y": 132,
+     "r": 11,
+     "c": "yellow"
+    }
+   ]
+  },
+  "bad": []
+ },
+ {
+  "id": "d3d59875-8085-4914-aa9c-2e67d82dac60",
+  "title": "The baker who played music with his rear",
+  "text": "{\"idea\":\"air pulses from the rear into an ocarina, radiating as sound\",\"bg\":\"coral\",\"shapes\":[{\"t\":\"half\",\"x\":0,\"y\":100,\"r\":102,\"dir\":\"right\",\"c\":\"ink\"},{\"t\":\"bar\",\"x\":146,\"y\":82,\"w\":64,\"h\":36,\"c\":\"ink\"},{\"t\":\"arcs\",\"x\":190,\"y\":100,\"r\":75,\"n\":3,\"w\":6,\"c\":\"ink\"},{\"t\":\"dots\",\"x\":110,\"y\":100,\"cols\":4,\"rows\":1,\"gap\":10,\"r\":4,\"c\":\"yellow\",\"missing\":null}]}",
+  "input_tokens": 987,
+  "output_tokens": 535,
+  "reasoning_tokens": 387,
+  "usd": 0.00395025,
+  "bg": "coral",
+  "cover": {
+   "idea": "air pulses from the rear into an ocarina, radiating as sound",
+   "bg": "coral",
+   "shapes": [
+    {
+     "t": "half",
+     "x": 0,
+     "y": 100,
+     "r": 102,
+     "dir": "right",
+     "c": "ink"
+    },
+    {
+     "t": "bar",
+     "x": 146,
+     "y": 82,
+     "w": 64,
+     "h": 36,
+     "c": "ink"
+    },
+    {
+     "t": "arcs",
+     "x": 190,
+     "y": 100,
+     "r": 75,
+     "n": 3,
+     "w": 6,
+     "c": "ink"
+    },
+    {
+     "t": "dots",
+     "x": 110,
+     "y": 100,
+     "cols": 4,
+     "rows": 1,
+     "gap": 10,
+     "r": 4,
+     "c": "yellow",
+     "missing": null
+    }
+   ]
+  },
+  "bad": []
+ },
+ {
+  "id": "86d4c5ac-8dab-4679-af03-d340214a0293",
+  "title": "The actress who ran a bank in a nightgown",
+  "text": "{\"idea\":\"deposits flowing toward a red nightgown\",\"bg\":\"coral\",\"shapes\":[{\"t\":\"bar\",\"x\":0,\"y\":0,\"w\":140,\"h\":48,\"c\":\"ink\"},{\"t\":\"bar\",\"x\":0,\"y\":76,\"w\":160,\"h\":48,\"c\":\"ink\"},{\"t\":\"bar\",\"x\":0,\"y\":152,\"w\":140,\"h\":48,\"c\":\"ink\"},{\"t\":\"wedge\",\"x\":166,\"y\":82,\"w\":28,\"h\":36,\"dir\":\"down\",\"c\":\"red\"}]}",
+  "input_tokens": 981,
+  "output_tokens": 463,
+  "reasoning_tokens": 332,
+  "usd": 0.00351375,
+  "bg": "coral",
+  "cover": {
+   "idea": "deposits flowing toward a red nightgown",
+   "bg": "coral",
+   "shapes": [
+    {
+     "t": "bar",
+     "x": 0,
+     "y": 0,
+     "w": 140,
+     "h": 48,
+     "c": "ink"
+    },
+    {
+     "t": "bar",
+     "x": 0,
+     "y": 76,
+     "w": 160,
+     "h": 48,
+     "c": "ink"
+    },
+    {
+     "t": "bar",
+     "x": 0,
+     "y": 152,
+     "w": 140,
+     "h": 48,
+     "c": "ink"
+    },
+    {
+     "t": "wedge",
+     "x": 166,
+     "y": 82,
+     "w": 28,
+     "h": 36,
+     "dir": "down",
+     "c": "red"
+    }
+   ]
+  },
+  "bad": []
+ },
+ {
+  "id": "3f5125ae-4531-41fb-b1b9-08e663d0924d",
+  "title": "The cheese that comes with jumping maggots",
+  "text": "{\"idea\":\"maggots jumping from between sandwich layers\",\"bg\":\"blue\",\"shapes\":[{\"t\":\"bar\",\"x\":0,\"y\":110,\"w\":170,\"h\":42,\"c\":\"ink\"},{\"t\":\"bar\",\"x\":0,\"y\":166,\"w\":170,\"h\":34,\"c\":\"ink\"},{\"t\":\"circle\",\"x\":158,\"y\":159,\"r\":5,\"c\":\"yellow\"},{\"t\":\"circle\",\"x\":179,\"y\":132,\"r\":6,\"c\":\"yellow\"},{\"t\":\"circle\",\"x\":194,\"y\":98,\"r\":6,\"c\":\"yellow\"}]}",
+  "input_tokens": 986,
+  "output_tokens": 684,
+  "reasoning_tokens": 549,
+  "usd": 0.0048435,
+  "bg": "blue",
+  "cover": {
+   "idea": "maggots jumping from between sandwich layers",
+   "bg": "blue",
+   "shapes": [
+    {
+     "t": "bar",
+     "x": 0,
+     "y": 110,
+     "w": 170,
+     "h": 42,
+     "c": "ink"
+    },
+    {
+     "t": "bar",
+     "x": 0,
+     "y": 166,
+     "w": 170,
+     "h": 34,
+     "c": "ink"
+    },
+    {
+     "t": "circle",
+     "x": 158,
+     "y": 159,
+     "r": 5,
+     "c": "yellow"
+    },
+    {
+     "t": "circle",
+     "x": 179,
+     "y": 132,
+     "r": 6,
+     "c": "yellow"
+    },
+    {
+     "t": "circle",
+     "x": 194,
+     "y": 98,
+     "r": 6,
+     "c": "yellow"
+    }
+   ]
+  },
+  "bad": []
+ },
+ {
+  "id": "e821fb27-5062-4ce8-bffd-b256d6073afa",
+  "title": "The railway that gave corpses single tickets",
+  "text": "{\"idea\":\"one-way rail line ending at the cemetery\",\"bg\":\"blue\",\"shapes\":[{\"t\":\"bar\",\"x\":0,\"y\":60,\"w\":150,\"h\":20,\"c\":\"ink\"},{\"t\":\"bar\",\"x\":0,\"y\":120,\"w\":150,\"h\":20,\"c\":\"ink\"},{\"t\":\"bar\",\"x\":150,\"y\":0,\"w\":50,\"h\":200,\"c\":\"ink\"},{\"t\":\"wedge\",\"x\":68,\"y\":84,\"w\":40,\"h\":32,\"dir\":\"right\",\"c\":\"yellow\"}]}",
+  "input_tokens": 970,
+  "output_tokens": 333,
+  "reasoning_tokens": 205,
+  "usd": 0.0027255,
+  "bg": "blue",
+  "cover": {
+   "idea": "one-way rail line ending at the cemetery",
+   "bg": "blue",
+   "shapes": [
+    {
+     "t": "bar",
+     "x": 0,
+     "y": 60,
+     "w": 150,
+     "h": 20,
+     "c": "ink"
+    },
+    {
+     "t": "bar",
+     "x": 0,
+     "y": 120,
+     "w": 150,
+     "h": 20,
+     "c": "ink"
+    },
+    {
+     "t": "bar",
+     "x": 150,
+     "y": 0,
+     "w": 50,
+     "h": 200,
+     "c": "ink"
+    },
+    {
+     "t": "wedge",
+     "x": 68,
+     "y": 84,
+     "w": 40,
+     "h": 32,
+     "dir": "right",
+     "c": "yellow"
+    }
+   ]
+  },
+  "bad": []
+ },
+ {
+  "id": "0c12426d-a293-4a52-9fb3-dac1273199c9",
+  "title": "Why the universe has so little antimatter",
+  "text": "{\"idea\":\"many matter particles, one scarce antimatter particle\",\"bg\":\"blue\",\"shapes\":[{\"t\":\"circle\",\"x\":30,\"y\":30,\"r\":43,\"c\":\"ink\"},{\"t\":\"circle\",\"x\":125,\"y\":25,\"r\":45,\"c\":\"ink\"},{\"t\":\"circle\",\"x\":45,\"y\":145,\"r\":53,\"c\":\"ink\"},{\"t\":\"circle\",\"x\":150,\"y\":122,\"r\":42,\"c\":\"ink\"},{\"t\":\"circle\",\"x\":190,\"y\":190,\"r\":12,\"c\":\"red\"}]}",
+  "input_tokens": 995,
+  "output_tokens": 522,
+  "reasoning_tokens": 394,
+  "usd": 0.00387825,
+  "bg": "blue",
+  "cover": {
+   "idea": "many matter particles, one scarce antimatter particle",
+   "bg": "blue",
+   "shapes": [
+    {
+     "t": "circle",
+     "x": 30,
+     "y": 30,
+     "r": 43,
+     "c": "ink"
+    },
+    {
+     "t": "circle",
+     "x": 125,
+     "y": 25,
+     "r": 45,
+     "c": "ink"
+    },
+    {
+     "t": "circle",
+     "x": 45,
+     "y": 145,
+     "r": 53,
+     "c": "ink"
+    },
+    {
+     "t": "circle",
+     "x": 150,
+     "y": 122,
+     "r": 42,
+     "c": "ink"
+    },
+    {
+     "t": "circle",
+     "x": 190,
+     "y": 190,
+     "r": 12,
+     "c": "red"
+    }
+   ]
+  },
+  "bad": []
+ }
+]

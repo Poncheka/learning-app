@@ -1,6 +1,7 @@
 // Everything the app asks of the server goes through here. Two edge functions answer:
 // "lesson" for anything that makes a lesson, and "shelf" for the small free jobs around them.
 // The app holds only the publishable key. The OpenAI key never leaves Supabase.
+import type { Cover } from '@/components/storyCover';
 import { accessToken } from '@/lib/supabase';
 
 const URL = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
@@ -24,6 +25,8 @@ export type Topic = {
   tag?: string | null;
   /** The Explore headline it was picked from, when the research could not carry that headline and it was retitled. */
   picked_headline?: string | null;
+  /** The story's own cover as a list of shapes. Without one it shows a stock background. */
+  cover?: Cover | null;
 };
 
 export type Segment = {
@@ -78,6 +81,8 @@ export type LessonSummary = {
   left_minutes?: number | null;
   /** The chapter last reached, counting from 1. */
   heard_position?: number | null;
+  /** The story's own cover, when it has one. */
+  cover?: Cover | null;
 };
 
 /** Tells the server which chapter the listener has reached, so History can show what is left. */
@@ -92,9 +97,13 @@ export type Interests = { interests: Tag[]; suggestions: string[]; max: number }
 /** Today's allowance of new stories: how many have been made, the most, and when the next one opens once used up. */
 export type Limit = { made_today: number; per_day: number; opens_at: string | null };
 
-export async function listTopics(): Promise<{ topics: Topic[]; limit?: Limit }> {
+/** A story picked in Explore that is not ready yet: waiting its turn, or being prepared right now. */
+export type Queued = { id: string; title: string; tag: string | null; state: 'waiting' | 'preparing' };
+export type Listing = { topics: Topic[]; limit?: Limit; queue?: Queued[]; /** Finished stories of theirs that did not fit on the page. */ more?: number; /** Those stories themselves, newest first, for the Queue list. */ rest?: Topic[] };
+
+export async function listTopics(): Promise<Listing> {
   if (MOCK) return { topics: mockTopics };
-  return await call<{ topics: Topic[]; limit?: Limit }>({ action: 'topics' });
+  return await call<Listing>({ action: 'topics' });
 }
 
 export async function startLesson(topicId: string, minutes: number): Promise<Lesson> {
@@ -184,7 +193,7 @@ export async function hideLesson(id: string): Promise<void> {
 /** "Not interested": takes a topic off the Listen screen for good. */
 /** An idea for a story, on offer in Explore. Nothing has been made from it yet. */
 /** `ready` marks a story that is already finished: picking it puts it on Listen at once. */
-export type Idea = { id: string; title: string; tag: string | null; ready?: boolean };
+export type Idea = { id: string; title: string; tag: string | null; ready?: boolean; cover?: Cover | null };
 export type Ideas = { ideas: Idea[]; tags?: string[]; in_queue?: number; opens_at?: string | null; queued_today: number; per_day: number; waiting: number; waiting_limit: number; preparing: number };
 
 export async function listIdeas(): Promise<Ideas> {

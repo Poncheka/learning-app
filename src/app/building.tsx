@@ -9,6 +9,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { BuildingArt } from '@/components/art';
 import { BigButton, Display, Eyebrow, Icon, OutlineButton, Screen, Wordmark } from '@/components/ui';
+import { stopped } from '@/lib/when';
 import { usePlayer } from '@/state/player';
 import { colors, fonts } from '@/theme';
 
@@ -30,7 +31,7 @@ const STEPS = [
 ] as const;
 
 export default function Building() {
-  const { phase, topic, minutes, error, stop, begin } = usePlayer();
+  const { phase, topic, minutes, stop, begin } = usePlayer();
 
   useEffect(() => {
     if (phase === 'playing') router.replace('/playing');
@@ -70,12 +71,12 @@ export default function Building() {
       </View>
       <BuildingArt />
       <Eyebrow style={{ marginBottom: 8 }}>
-        {topic?.title}. {minutes} min
+        {stopped(topic?.title)} {minutes} min
       </Eyebrow>
       {phase === 'error' ? (
         <>
           <Display style={{ marginBottom: 12 }}>That did{'\n'}not start.</Display>
-          <Text style={styles.problem}>{error}</Text>
+          <Text style={styles.problem}>Check your internet connection and try again. Your story is still on your Listen page.</Text>
           <BigButton label="Try again" onPress={() => topic && begin(topic, minutes)} />
         </>
       ) : (

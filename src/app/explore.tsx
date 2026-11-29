@@ -115,7 +115,7 @@ export default function Explore() {
     setIdeas(before.filter((i) => i.id !== idea.id));
     // Said at once, without waiting for the server. It nearly always agrees, and when it does not, the reason replaces this.
     // A finished story needs no making. It is on Listen at once.
-    const later = (opens: string | null | undefined, perDay: number) => ({ title: 'Queued for later.', note: `You\u2019ve had today\u2019s ${perDay} new stories. This one is made ${whenOpens(opens)}. Your Library has every story you\u2019ve started.` });
+    const later = (opens: string | null | undefined, perDay: number) => ({ title: 'Queued for later.', note: `It will be on your Listen tab ${whenOpens(opens)}.` });
     say(idea.ready ? { title: 'On your Listen tab now.', note: 'Already made, so it plays the moment you tap.' } : usedUp ? later(usedUp.opens_at, usedUp.per_day) : { title: 'Queued. It will be on your Listen tab.', note: 'Ready in about 5 minutes' });
     queueIdea(idea.id)
       .then((answer) => {
@@ -172,7 +172,6 @@ export default function Explore() {
       </ScrollView>
       <View style={{ height: 12 }} />
 
-      {usedUp ? <Text style={styles.queue}>Today{'\u2019'}s {usedUp.per_day} new stories are made. Anything you add now is made {whenOpens(usedUp.opens_at)}. Stories that are already made still play at once.</Text> : null}
       {inQueue > 0 ? <Text style={styles.queue}>{inQueue === 1 ? '1 story in your queue.' : `${inQueue} stories in your queue.`} They arrive on Listen as they are made.</Text> : null}
 
       <ScrollView
@@ -202,7 +201,7 @@ export default function Explore() {
             }}
           >
             <Pressable accessibilityRole="button" accessibilityLabel={`${idea.title}. Add to my stories.`} onPress={() => queue(idea)} style={({ pressed }) => [styles.row, pressed && { opacity: 0.85 }]}>
-              <CoverTile id={idea.id} size={TILE} />
+              <CoverTile id={idea.id} size={TILE} cover={idea.cover} />
               <View style={styles.words}>
                 <Text style={styles.title} numberOfLines={3}>
                   {idea.title.replace(/[.\s]+$/, '')}

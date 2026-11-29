@@ -20,6 +20,12 @@ import { useTopics } from '@/state/topics';
 import { MOCK, chapterAudioUrl, getLesson, prewarmChapter, reportHeard, startLesson, type Lesson, type LessonSummary, type Topic } from '@/lib/api';
 
 const STING = require('../../assets/audio/sting.mp3') as number;
+// The sting as a file on the phone, with its .mp3 ending, for adding to a queue that is already running.
+// The bundled sting's plain address has no file ending once the app is updated over the air, and the
+// phone will not play a file it cannot name the kind of.
+const stingFile = Asset.fromModule(STING);
+stingFile.downloadAsync().catch(() => {});
+const stingUri = () => stingFile.localUri ?? stingFile.uri;
 
 export const RATES = [0.8, 0.9, 1, 1.1, 1.25] as const;
 
@@ -204,7 +210,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
       endTried = true;
       try {
         // Adding to a running queue needs an address. The bundled file's number only works when the queue is first made.
-        playlist.add({ uri: Asset.fromModule(STING).uri });
+        playlist.add({ uri: stingUri() });
         endQueued = true;
       } catch (err) {
         console.log('[player] the closing sting could not be queued:', String(err));
@@ -371,7 +377,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
         if (queued >= count && !endQueued) {
           endTried = true;
           try {
-            playlist.add({ uri: Asset.fromModule(STING).uri });
+            playlist.add({ uri: stingUri() });
             endQueued = true;
           } catch {
             // The lesson still ends properly, just without the sting.
@@ -403,8 +409,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
 
     begin: (topic, minutes) => {
       const started = launch(topic, minutes, () => startLesson(topic.id, minutes));
-      // It is no longer waiting to be heard, so it leaves the Listen page. The server lines up the next ones by itself.
-      useTopics.setState({ topics: useTopics.getState().topics.filter((t) => t.id !== topic.id) });
+      // It stays on the Listen page until its sound actually starts (see below), so a start that fails loses nothing.
       return started;
     },
 
@@ -606,6 +611,9 @@ usePlayer.subscribe((now, before) => {
   if (MOCK || !now.lesson) return;
   const moved = now.lesson.id !== before.lesson?.id || now.index !== before.index;
   const ended = now.phase === 'finished' && before.phase !== 'finished';
+  // Sound has begun: only now does the story leave the Listen page and count as heard.
+  const began = now.phase === 'playing' && before.phase !== 'playing';
+  if (began && now.topic) useTopics.setState({ topics: useTopics.getState().topics.filter((t) => t.id !== now.topic!.id), rest: useTopics.getState().rest.filter((t) => t.id !== now.topic!.id) });
   if (ended) reportHeard(now.lesson.id, now.lesson.segments.length, true);
-  else if (moved && (now.phase === 'playing' || now.phase === 'starting')) reportHeard(now.lesson.id, now.index + 1, false);
+  else if ((moved || began) && now.phase === 'playing') reportHeard(now.lesson.id, now.index + 1, false);
 });

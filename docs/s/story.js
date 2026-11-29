@@ -5,6 +5,22 @@
   var $ = function (id) { return document.getElementById(id); };
   var slug = (location.pathname.match(/^\/s\/([a-z0-9-]+)/) || [])[1] || '';
   var code = (new URLSearchParams(location.search).get('r') || '').toLowerCase();
+  // Which link brought this visitor (for example ?src=ig_reel_12), kept only to count what works.
+  var params = new URLSearchParams(location.search);
+  var src = (params.get('src') || '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 60);
+  var via = params.get('from') === 'guess' ? 'guess' : null;
+  // A made-up word for this one page load, so a play can be tied to its view. Nothing is stored on the device.
+  var visit = Math.random().toString(36).slice(2, 12);
+  var noted = {};
+  function note(event, pct) {
+    var key = event + (pct || '');
+    if (!slug || noted[key]) return;
+    noted[key] = true;
+    try {
+      fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body: JSON.stringify({ event: event, slug: slug, src: src || null, from: via, pct: pct == null ? null : pct, visit: visit }) }).catch(function () {});
+    } catch (e) { /* counting never gets in the way of the story */ }
+  }
+  note('view');
   var story = null, at = 0, audio = new Audio(), wanted = false, finished = false, poll = null;
   // The same short sting of music the app plays after the opening and at the very end. While it
   // plays, stingNext is the chapter that comes after it (the chapter count when it closes the story).
@@ -20,6 +36,13 @@
     box.innerHTML = art.svg;
   }
   function seconds() { return story.chapters.reduce(function (sum, c) { return sum + c.seconds; }, 0); }
+  // How far through the whole story the listener is, noted once each at a quarter, half and three quarters.
+  function progress() {
+    if (!story || stingNext >= 0 || audio.paused) return;
+    var before = story.chapters.slice(0, at).reduce(function (sum, c) { return sum + c.seconds; }, 0);
+    var pct = ((before + (audio.currentTime || 0)) / Math.max(1, seconds())) * 100;
+    [25, 50, 75].forEach(function (mark) { if (pct >= mark) note('progress', mark); });
+  }
   function showSender(name) {
     $('sent').innerHTML = '';
     $('sent').append(name + ' sent you ');
@@ -36,15 +59,18 @@
   function show(id) { ['landing', 'player'].forEach(function (k) { $(k).hidden = k !== id; }); }
   function setTag(el) { if (story.tag) { el.textContent = story.tag; el.hidden = false; } }
 
+  // A title gets a full stop unless it already ends in its own punctuation, such as a question mark.
+  function stopped(t) { t = String(t || '').trim(); return !t || /[.?!\u2026]["'\u201d\u2019)]?$/.test(t) ? t : t + '.'; }
+
   function fill() {
-    document.title = story.title + '. A story from Pliny';
+    document.title = stopped(story.title) + ' A story from Pliny';
     if (story.sharer) {
       showSender(story.sharer);
       $('sent-by').textContent = 'Sent by ' + story.sharer;
       $('sent-by').hidden = false;
     }
-    $('big-title').textContent = story.title + '.';
-    $('title').textContent = story.title + '.';
+    $('big-title').textContent = stopped(story.title);
+    $('title').textContent = stopped(story.title);
     setTag($('tag')); setTag($('tag2'));
     $('minutes').textContent = story.minutes + ' min';
     paintArt($('cover'), story.art);
@@ -151,6 +177,7 @@
     $('waiting').hidden = true;
     audio.src = chapter.url;
     audio.play().catch(function () { wanted = false; paint(); });
+    note('play');
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: chapter.title, artist: 'Pliny', album: story.title });
     }
@@ -175,6 +202,7 @@
 
   function end() {
     finished = true; wanted = false; paint();
+    note('finish', 100);
     $('ended').hidden = false;
   }
 
@@ -240,6 +268,7 @@
     playChapter(at + 1);
   });
   ['play', 'pause', 'timeupdate', 'loadedmetadata'].forEach(function (e) { audio.addEventListener(e, paint); });
+  audio.addEventListener('timeupdate', progress);
   audio.addEventListener('error', function () {
     // If the sting will not load, skip straight past it.
     if (stingNext >= 0) { var n = stingNext; stingNext = -1; return n >= story.chapters.length ? end() : playChapter(n); }
@@ -312,7 +341,7 @@
       fetch(API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email, source: source, ref: code || null, interests: withInterests ? picked : (story.tag ? [story.tag] : []), story: slug, website: form.elements.website.value })
+        body: JSON.stringify({ email: email, source: source, ref: code || null, interests: withInterests ? picked : (story.tag ? [story.tag] : []), story: slug, src: src || null, from: via, website: form.elements.website.value })
       })
         .then(function (res) { return res.json().then(function (d) { return { ok: res.ok, d: d }; }); })
         .then(function (r) {

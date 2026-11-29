@@ -5,7 +5,8 @@
 // GET  ?stories=1              every finished story's address and title, and for sent ones the transcript, to build its page.
 // GET  ?story=slug&r=code      one shared story to play: its chapters, who sent it, its sources.
 // GET  ?who=code               just the first name of who sent a link, for the page's first line.
-// POST { email, source?, ref?, interests?, story? }   join the waitlist. Answers with the joiner's own code.
+// POST { email, source?, ref?, interests?, story?, src? }   join the waitlist. Answers with the joiner's own code.
+// POST { event, slug, src?, from?, pct?, visit? }   note a page view, a play, how far a listener got. No names, no device ids.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -76,7 +77,12 @@ const SEGMENT_FIELDS = "position, title, status, audio_path, voice, duration_sec
  * written from, so the text matches the audio: the telling most recently sent by someone, or, if
  * that has nothing playable, the recording with the most finished chapters.
  */
-async function pageTelling(topicId: string): Promise<{ lessonId: string; segments: any[] } | null> {
+async function pageTelling(topicId: string, publicLessonId?: string | null): Promise<{ lessonId: string; segments: any[] } | null> {
+  // The recording Pliny itself shares comes first: it is whole, and in the current voice.
+  if (publicLessonId) {
+    const { data } = await db.from("segments").select(SEGMENT_FIELDS).eq("lesson_id", publicLessonId).order("position");
+    if ((data ?? []).some(playable)) return { lessonId: publicLessonId, segments: data ?? [] };
+  }
   const { data: sent } = await db.from("shares").select("lesson_id, sent_at").eq("topic_id", topicId).not("sent_at", "is", null).order("sent_at", { ascending: false }).limit(10);
   for (const share of (sent ?? []) as any[]) {
     const { data } = await db.from("segments").select(SEGMENT_FIELDS).eq("lesson_id", share.lesson_id).order("position");
@@ -118,7 +124,7 @@ function sourceLinks(sources: unknown): { title: string; url: string }[] {
  */
 async function stories() {
   const [{ data }, { data: sentRows }] = await Promise.all([
-    db.from("topics").select("id, slug, title, hook, tag, sources").eq("status", "ready").limit(5000),
+    db.from("topics").select("id, slug, title, hook, tag, sources, public_lesson_id").eq("status", "ready").limit(5000),
     db.from("shares").select("topic_id").not("sent_at", "is", null).limit(20000),
   ]);
   const rows = (data ?? []) as any[];
@@ -133,8 +139,8 @@ async function stories() {
   // plays. Saved scripts only: nothing is generated here.
   const transcripts = new Map<string, { chapters: { title: string; paragraphs: string[] }[]; sources: { title: string; url: string }[] }>();
   for (const t of rows) {
-    if (!t.slug || !sent.has(t.id)) continue;
-    const telling = await pageTelling(t.id);
+    if (!t.slug || !(sent.has(t.id) || t.public_lesson_id)) continue;
+    const telling = await pageTelling(t.id, t.public_lesson_id);
     if (!telling) continue;
     const chapters = telling.segments
       .filter((g: any) => g.status === "ready" && typeof g.script === "string" && g.script.trim())
@@ -159,7 +165,7 @@ async function story(slug: string, code: string | null) {
   if (!/^[a-z0-9-]{1,90}$/.test(slug)) return json({ error: "No such story." }, 404);
   const goodCode = code && /^[a-z0-9]{4,12}$/.test(code) ? code : null;
   const [{ data: topic }, shareRes] = await Promise.all([
-    db.from("topics").select("id, slug, title, hook, tag, sources").eq("slug", slug).maybeSingle(),
+    db.from("topics").select("id, slug, title, hook, tag, sources, public_lesson_id").eq("slug", slug).maybeSingle(),
     goodCode ? db.from("shares").select("code, lesson_id, topic_id, user_id, show_name, opened").eq("code", goodCode).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   if (!topic) return json({ error: "No such story." }, 404);
@@ -179,8 +185,8 @@ async function story(slug: string, code: string | null) {
     }
   }
 
-  if (!lessonId) {
-    // Without a working code, only a story someone has sent can be played.
+  if (!lessonId && !topic.public_lesson_id) {
+    // Without a working code, only a story Pliny shares itself, or one someone has sent, can be played.
     const { count } = await db.from("shares").select("code", { count: "exact", head: true }).eq("topic_id", topic.id).not("sent_at", "is", null);
     if (!count) return json({ error: "No such story." }, 404);
   }
@@ -191,7 +197,7 @@ async function story(slug: string, code: string | null) {
     segments = data ?? [];
   } else {
     // No code, or one for another story: the same telling the page's transcript was written from.
-    const telling = await pageTelling(topic.id);
+    const telling = await pageTelling(topic.id, topic.public_lesson_id);
     if (telling) {
       lessonId = telling.lessonId;
       segments = telling.segments;
@@ -272,11 +278,38 @@ async function join(req: Request) {
   for (let tries = 0; tries < 5; tries++) {
     const code = newCode();
     const { error } = await db.from("waitlist").insert({ email, source, code, referred_by: ref, interests, story_slug: story });
-    if (!error) return json({ ok: true, code });
+    if (!error) {
+      // Counted beside the page's views and plays, with the link that brought them. The email itself stays in the waitlist only.
+      if (story) {
+        const { data: topic } = await db.from("topics").select("id").eq("slug", story).maybeSingle();
+        if (topic) await db.from("page_events").insert({ topic_id: topic.id, kind: "join", src: cleanSrc(body.src), via: body.from === "guess" ? "guess" : null });
+      }
+      return json({ ok: true, code });
+    }
     if (error.code === "23505" && /email/i.test(error.message)) return json({ ok: true, code: null, already: true });
     if (error.code !== "23505") return json({ error: "That did not save. Please try again." }, 500);
   }
   return json({ error: "That did not save. Please try again." }, 500);
+}
+
+const EVENTS = ["view", "play", "progress", "finish", "join"];
+const cleanSrc = (v: unknown) => (typeof v === "string" && /^[a-z0-9_]{1,60}$/.test(v) ? v : null);
+
+/**
+ * Notes something that happened on a story page, and which link brought the visitor: a view, a
+ * play, how far they listened. First-party only. No name, email, cookie or device id is kept;
+ * "visit" is a random word the page makes up for one page load, so a play can be tied to its view.
+ */
+async function note(body: Record<string, unknown>): Promise<Response> {
+  const kind = String(body.event ?? "");
+  const slug = typeof body.slug === "string" && /^[a-z0-9-]{1,90}$/.test(body.slug) ? body.slug : null;
+  if (!EVENTS.includes(kind) || kind === "join" || !slug) return json({ ok: false }, 400);
+  const { data: topic } = await db.from("topics").select("id").eq("slug", slug).maybeSingle();
+  if (!topic) return json({ ok: false }, 404);
+  const pct = Number.isInteger(body.pct) && (body.pct as number) >= 0 && (body.pct as number) <= 100 ? (body.pct as number) : null;
+  const visit = typeof body.visit === "string" && /^[a-z0-9]{6,24}$/.test(body.visit) ? body.visit : null;
+  await db.from("page_events").insert({ topic_id: topic.id, kind, src: cleanSrc(body.src), via: body.from === "guess" ? "guess" : null, pct, visit });
+  return json({ ok: true });
 }
 
 Deno.serve(async (req: Request) => {
@@ -289,7 +322,12 @@ Deno.serve(async (req: Request) => {
       if (q.get("story")) return await story(q.get("story")!, q.get("r"));
       return await sample(q.get("not"));
     }
-    if (req.method === "POST") return await join(req);
+    if (req.method === "POST") {
+      // A page event and a waitlist email arrive the same way. An event says so.
+      const peek = await req.clone().json().catch(() => null);
+      if (peek && typeof peek === "object" && typeof (peek as any).event === "string") return await note(peek as Record<string, unknown>);
+      return await join(req);
+    }
     return json({ error: "Not supported." }, 405);
   } catch {
     return json({ error: "Something went wrong." }, 500);

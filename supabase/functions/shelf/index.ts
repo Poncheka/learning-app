@@ -101,7 +101,7 @@ const isId = (value: unknown): value is string => typeof value === "string" && /
 async function listLessons() {
   const { data, error } = await db
     .from("lessons")
-    .select("id, title, chosen_minutes, started_at, heard_position, finished_at, segments(position, status, target_minutes), topics(tag)")
+    .select("id, title, chosen_minutes, started_at, heard_position, finished_at, segments(position, status, target_minutes), topics(tag, cover)")
     .eq("hidden", false)
     .order("started_at", { ascending: false })
     .limit(60);
@@ -120,6 +120,7 @@ async function listLessons() {
       chosen_minutes: l.chosen_minutes,
       started_at: l.started_at,
       tag: l.topics?.tag ?? null,
+      cover: l.topics?.cover ?? null,
       chapters: l.segments.length,
       made: l.segments.filter((s: any) => s.status === "ready").length,
       liked: liked.has(l.id),
@@ -548,10 +549,10 @@ async function popularInterests(): Promise<string[]> {
  * Finished stories in this person's interests that they have not heard, swiped away or picked
  * already, best first. Explore leads with these: they play at once and cost nothing to make.
  */
-async function madeForInterests(kept: Set<string>): Promise<{ id: string; asked: string; title: string; tag: string | null; ready: true }[]> {
+async function madeForInterests(kept: Set<string>): Promise<{ id: string; asked: string; title: string; tag: string | null; cover: unknown; ready: true }[]> {
   if (kept.size === 0) return [];
   const [{ data }, heard, gone, picked, scored] = await Promise.all([
-    service.from("topics").select("id, asked, title, tag, proposed_for, prepared_at").eq("status", "ready").not("tag", "is", null).order("prepared_at", { ascending: false }).limit(1000),
+    service.from("topics").select("id, asked, title, tag, cover, proposed_for, prepared_at").eq("status", "ready").not("tag", "is", null).order("prepared_at", { ascending: false }).limit(1000),
     service.from("lessons").select("topic_id").eq("user_id", me()).limit(2000),
     service.from("dismissals").select("topic_id").eq("user_id", me()).limit(2000),
     service.from("wants").select("topic_id").eq("user_id", me()).limit(2000),
@@ -565,7 +566,7 @@ async function madeForInterests(kept: Set<string>): Promise<{ id: string; asked:
     .map((t, i) => ({ t, i, score: scored.get(t.id)?.score ?? 0 }))
     .sort((a, b) => b.score - a.score || a.i - b.i)
     .slice(0, 40)
-    .map(({ t }) => ({ id: t.id, asked: String(t.asked ?? ""), title: t.title, tag: t.tag ?? null, ready: true as const }));
+    .map(({ t }) => ({ id: t.id, asked: String(t.asked ?? ""), title: t.title, tag: t.tag ?? null, cover: t.cover ?? null, ready: true as const }));
 }
 
 /** The subjects of every story this person has heard, swiped away, picked, or thrown out as an idea. */
