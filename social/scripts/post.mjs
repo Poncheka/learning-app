@@ -1,5 +1,5 @@
 // Makes one post from start to finish: asks which story is next, times its words, renders the Reel and
-// its cover, uploads both, and tells the server, which files drafts with Buffer for Instagram and YouTube. Nothing is published here.
+// its cover, uploads both, and tells the server, which files drafts with Buffer for Instagram and YouTube. Scheduled runs publish through Buffer's queue; runs by hand make drafts.
 // Needs SOCIAL_TOKEN in the environment. OPEN (classic or cold) and SPEED (1, 1.1) are settings.
 // Usage: node scripts/post.mjs
 import { execFileSync } from 'node:child_process';
@@ -43,5 +43,7 @@ await put(upload.video, `out/${name}.mp4`, 'video/mp4');
 await put(upload.cover, `out/${story.slug}-cover.jpg`, 'image/jpeg');
 // The thumbnail is the video's very first frame, which holds the designed cover.
 const thumb = 0;
-const done = await ask({ action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms });
+// A run on the schedule goes into Buffer's queue and publishes. A run started by hand is filed as a draft, for testing.
+const publish = process.env.GITHUB_EVENT_NAME === 'schedule' || process.env.PUBLISH === '1';
+const done = await ask({ action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish });
 console.log(JSON.stringify(done, null, 1));

@@ -1,11 +1,12 @@
 // Pliny's social posts: picks the next story to post, takes in its rendered video, and files it with
-// Buffer as drafts for review, one for Instagram and one for YouTube. The rendering itself happens
+// Buffer, one post for Instagram and one for YouTube. Scheduled runs go into Buffer's queue and publish
+// at its next posting times; runs started by hand are filed as drafts for review. The rendering itself happens
 // elsewhere (a GitHub Action), because it needs a browser and ffmpeg. That job holds one password,
 // SOCIAL_TOKEN, and nothing else: the Buffer key and the database key stay here.
 //
 // POST { action: "channels" }                         the Buffer channels on this account.
 // POST { action: "next" }                             the next story to render, with links to upload its files to.
-// POST { action: "rendered", post_id, thumb_ms }      the files are up: write the words and file the Buffer drafts.
+// POST { action: "rendered", post_id, thumb_ms, publish }  the files are up: write the words and file the posts. publish: true queues them to go out.
 // POST { action: "pair" }                             file a draft on any channel a rendered story is missing from.
 // POST { action: "sync" }                             ask Buffer where each post stands: waiting, scheduled or out.
 // POST { action: "state" }                            what is waiting, drafted and posted.
@@ -172,8 +173,8 @@ async function next() {
   });
 }
 
-/** Files one story's video with Buffer as a draft on one channel. Nothing is published from here. */
-async function file(channel: Channel, topic: any, videoPath: string, coverPath: string | null, thumb: number, turn: number | null) {
+/** Files one story's video with Buffer on one channel: as a draft, or into the queue to publish at the channel's next posting time. */
+async function file(channel: Channel, topic: any, videoPath: string, coverPath: string | null, thumb: number, turn: number | null, publish = false) {
   const { data: have } = await db.from("posts").select("id, buffer_post_id").eq("topic_id", topic.id).eq("channel", channel).maybeSingle();
   if (have?.buffer_post_id) return { channel, ok: true, already: true, buffer_post_id: have.buffer_post_id };
   const channelId = await setting(`social_${channel}_channel`, "");
@@ -196,12 +197,12 @@ async function file(channel: Channel, topic: any, videoPath: string, coverPath: 
   try {
     const data = await buffer(
       `mutation($input: CreatePostInput!) { createPost(input: $input) { ... on PostActionSuccess { post { id status } } ... on MutationError { message } } }`,
-      { input: { channelId, text, schedulingType: "automatic", mode: "addToQueue", saveToDraft: true, source: "pliny", assets: [{ video: { url, metadata: { thumbnailOffset: thumb } } }], metadata } },
+      { input: { channelId, text, schedulingType: "automatic", mode: "addToQueue", saveToDraft: !publish, source: "pliny", assets: [{ video: { url, metadata: { thumbnailOffset: thumb } } }], metadata } },
     );
     const made = data.createPost;
     if (!made?.post?.id) throw new Error(`Buffer: ${made?.message ?? "no post came back"}`);
-    await db.from("posts").update({ status: "draft", buffer_post_id: made.post.id, error: null }).eq("id", id);
-    return { channel, ok: true, drafted: true, buffer_post_id: made.post.id };
+    await db.from("posts").update({ status: publish ? "scheduled" : "draft", buffer_post_id: made.post.id, error: null }).eq("id", id);
+    return { channel, ok: true, drafted: !publish, queued: publish, buffer_post_id: made.post.id };
   } catch (err) {
     await db.from("posts").update({ error: String(err).slice(0, 500) }).eq("id", id);
     return { channel, ok: false, error: String(err).slice(0, 500) };
@@ -210,7 +211,7 @@ async function file(channel: Channel, topic: any, videoPath: string, coverPath: 
 
 const TOPIC = "id, slug, title, hook, tag, sources";
 
-/** The video is up. Write the words and file a draft on each channel. */
+/** The video is up. Write the words and file a post on each channel. */
 async function rendered(body: Record<string, unknown>) {
   const id = String(body.post_id ?? "");
   const { data: post } = await db.from("posts").select(`id, topic_id, topics(${TOPIC})`).eq("id", id).maybeSingle();
@@ -220,8 +221,10 @@ async function rendered(body: Record<string, unknown>) {
   if (!head.ok) return json({ error: "The video is not there yet." }, 400);
   const thumb = Number.isInteger(body.thumb_ms) ? (body.thumb_ms as number) : 0;
   const turn = Number.isInteger(body.turn_ms) ? (body.turn_ms as number) : null;
+  // The setting social_publish is the off switch: set it to "off" and everything is filed as a draft again.
+  const publish = body.publish === true && (await setting("social_publish", "on")) !== "off";
   const results = [];
-  for (const channel of CHANNELS) results.push(await file(channel, post.topics, videoPath, `${post.id}/cover.jpg`, thumb, turn));
+  for (const channel of CHANNELS) results.push(await file(channel, post.topics, videoPath, `${post.id}/cover.jpg`, thumb, turn, publish));
   const failed = results.filter((r) => !r.ok);
   return json({ ok: failed.length === 0, results }, failed.length ? 502 : 200);
 }

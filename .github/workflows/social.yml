@@ -1,8 +1,12 @@
-# Makes one Reel from a saved story and files it with Buffer as a draft. Nothing is published from here.
-# Run by hand for now (Actions > Social post > Run workflow). The schedule is added once drafts are being reviewed.
+# Makes one Reel from a saved story and hands it to Buffer for Instagram and YouTube.
+# Twice a day on the schedule: the posts go into Buffer's queue and publish at its next posting times.
+# By hand (Actions > Social post > Run workflow): the posts are filed as drafts, for testing.
 name: Social post
 
 on:
+  schedule:
+    # 10:23 in the morning and 8:23 in the evening, Pacific winter time. GitHub can start these a little late.
+    - cron: "23 4,18 * * *"
   workflow_dispatch:
     inputs:
       open:
@@ -42,6 +46,6 @@ jobs:
       - name: Make the post
         env:
           SOCIAL_TOKEN: ${{ secrets.SOCIAL_TOKEN }}
-          OPEN: ${{ inputs.open }}
-          SPEED: ${{ inputs.speed }}
+          OPEN: ${{ inputs.open || 'cold' }}
+          SPEED: ${{ inputs.speed || '1' }}
         run: node scripts/post.mjs
