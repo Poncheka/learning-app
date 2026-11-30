@@ -1281,7 +1281,11 @@ async function writeChapter(o: {
     o.role === "opening"
       ? "This is the opening: a one minute chapter of its own, and the first thing the listener hears. It is a hook " +
         "that delivers, not a teaser. No greeting and no introduction. The first two sentences are the " +
-        "extraordinary concrete moment the blueprint opens on. Then just enough to follow it, then the discovery, " +
+        "extraordinary concrete moment the blueprint opens on. Never open on attribution: the first sentence leads " +
+        "with the event itself, and never begins with 'According to', 'Reportedly', 'An article reports' or the like. " +
+        "Where a claim rests on one account, say whose account it is in the second sentence, and keep the first " +
+        "sentence true as written, for example with 'reportedly' placed after the subject. " +
+        "Then just enough to follow it, then the discovery, " +
         "told in full, so that this minute is worth hearing even if the listener stops here. End naturally, on the " +
         "discovery or on a line that leaves the listener wanting the next part. Do not read out the story's central " +
         "question, do not explain what later chapters will tell, and do not list what is coming."

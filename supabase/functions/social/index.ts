@@ -219,7 +219,7 @@ async function next() {
   const wiki = (Array.isArray(pick.sources) ? pick.sources : []).every((s: any) => /wikipedia\.org/.test(String(s?.url ?? "")));
   return json({
     left: Math.max(0, open.length - (stale ? 0 : 1)),
-    story: { post_id: postId, slug: pick.slug, title: pick.title, tag: pick.tag && pick.tag !== "Off the map" ? pick.tag : null, art: artOf(pick.id), sources: wiki ? "Sources: Wikipedia" : null, script: hook.script, audio_url: audio?.signedUrl ?? null },
+    story: { post_id: postId, slug: pick.slug, title: pick.title, tag: pick.tag && pick.tag !== "Off the map" ? pick.tag : null, art: artOf(pick.id), sources: wiki ? "Sources: Wikipedia" : null, skip: COPY[String(pick.slug)]?.skip_open ?? 0, script: hook.script, audio_url: audio?.signedUrl ?? null },
     parts,
     upload: { video: video.data?.signedUrl ?? null, cover: cover.data?.signedUrl ?? null, full: wide.data?.signedUrl ?? null },
   });
@@ -330,6 +330,10 @@ async function rendered(body: Record<string, unknown>) {
       if (there.ok) results.push(await file("youtube_full", post.topics, wide, `${post.id}/cover.jpg`, 0, null, wideDue, Array.isArray(full.chapters) ? full.chapters : []));
     }
   }
+  // Which template made the video, so skip rate and watch time can be compared by version.
+  const template = typeof body.template === "string" ? body.template.slice(0, 20) : null;
+  if (template) await db.from("posts").update({ template }).eq("topic_id", post.topic_id).in("channel", [...CHANNELS]).is("template", null);
+  await db.from("posts").update({ template: "full-v1" }).eq("topic_id", post.topic_id).eq("channel", "youtube_full").is("template", null);
   const failed = results.filter((r) => !r.ok);
   return json({ ok: failed.length === 0, results }, failed.length ? 502 : 200);
 }

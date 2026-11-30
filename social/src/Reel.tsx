@@ -17,7 +17,8 @@ const leadOf = (story: Story) => (story.open === 'cold' ? 0 : LEAD);
 export const reelFrames = (story: Story) => f(leadOf(story) + story.duration_ms / 1000 + CLIFF + END);
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 
-/** Caption lines of 2 to 5 words, broken where the sentence breathes. */
+/** Caption lines of 2 to 5 short words, broken where the sentence breathes. The type is big, so a line holds about 18 letters. */
+const LINE_CHARS = 18;
 export function captionLines(words: Word[]): Word[][] {
   const lines: Word[][] = [];
   let line: Word[] = [];
@@ -26,8 +27,8 @@ export function captionLines(words: Word[]): Word[][] {
     line.push(w);
     const stop = /[.?!]["”’)]?$/.test(w.text), pause = /[,;:]["”’)]?$/.test(w.text);
     const next = words[i + 1];
-    const full = line.length >= 5 || (next && chars() + next.text.length > 24);
-    if (!next || stop || (pause && line.length >= 3) || full) {
+    const full = line.length >= 5 || (next && chars() + next.text.length > LINE_CHARS);
+    if (!next || stop || (pause && line.length >= 2) || full) {
       lines.push(line);
       line = [];
     }
@@ -35,7 +36,7 @@ export function captionLines(words: Word[]): Word[][] {
   // A line of one word joins its neighbour when the two still fit.
   for (let i = lines.length - 1; i > 0; i--) {
     const before = lines[i - 1];
-    if (lines[i].length === 1 && before.length <= 5 && before.reduce((n, w) => n + w.text.length + 1, 0) + lines[i][0].text.length <= 30 && !/[.?!]["”’)]?$/.test(before[before.length - 1].text)) {
+    if (lines[i].length === 1 && before.length <= 5 && before.reduce((n, w) => n + w.text.length + 1, 0) + lines[i][0].text.length <= LINE_CHARS + 3 && !/[.?!]["”’)]?$/.test(before[before.length - 1].text)) {
       lines[i - 1].push(...lines[i]);
       lines.splice(i, 1);
     }
@@ -45,31 +46,94 @@ export function captionLines(words: Word[]): Word[][] {
 
 // The caption block hangs from a fixed line, so the title tab above it holds still while captions change height.
 const BLOCK_LEFT = 72, BLOCK_WIDTH = 878, CAPTION_TOP = 1199, TAB_SIZE = 64;
+// Captions are set at about twice their first size. Two rows of it fit the box; a line with a very long word steps down to fit.
+const CAPTION_SIZE = 124, CAPTION_BOTTOM = 1530;
+
+let pen: CanvasRenderingContext2D | null = null;
+/** How wide a piece of text sets in Inter Extra Bold at a size. Only right once the fonts are in. */
+function widthOf(text: string, size: number, spacing = -1): number {
+  if (!pen) pen = document.createElement('canvas').getContext('2d');
+  if (!pen) return text.length * size * 0.6;
+  pen.font = `800 ${size}px Inter`;
+  return pen.measureText(text).width + spacing * text.length;
+}
+/** Words wrapped greedily into rows no wider than max. */
+function rowsOf(words: Word[], size: number, max: number, gap: number): Word[][] {
+  const rows: Word[][] = [];
+  let row: Word[] = [], used = 0;
+  for (const w of words) {
+    const wide = widthOf(w.text, size);
+    if (row.length && used + gap + wide > max) { rows.push(row); row = []; used = 0; }
+    used += (row.length ? gap : 0) + wide;
+    row.push(w);
+  }
+  if (row.length) rows.push(row);
+  return rows;
+}
+/** The biggest caption size at which a line sits in two rows of the box. */
+function captionSize(line: Word[]): number {
+  const room = BLOCK_WIDTH - 52 - 8 - 24;
+  let size = CAPTION_SIZE;
+  while (size > 64 && (rowsOf(line, size, room, 28).length > 2 || line.some((w) => widthOf(w.text, size) > room))) size -= 6;
+  return size;
+}
 
 /**
- * The opening words of a cold open: the first phrase the voice says, a few seconds of it, ending on a
- * pause when there is one. They land one at a time as they are spoken, then ordinary captions carry on.
+ * The opening words of a cold open: the whole first sentence when it is short enough to set big (22 words,
+ * 8 seconds). A longer one stops at its last pause inside 14 words, so the opening never ends mid-phrase.
+ * Only when a sentence has no pause at all does it fall back to the first three seconds of words.
  */
 export function openingPhrase(words: Word[]): number {
+  const stop = /[.?!]["”’)]?$/, pause = /[,;:]["”’)]?$/;
+  const first = words.findIndex((w) => stop.test(w.text) || w.para_end);
+  if (first >= 0 && first < 22 && words[first].end <= 8000) return first + 1;
   let cut = 0;
-  for (let i = 0; i < words.length && words[i].end <= 3200; i++) {
-    cut = i + 1;
-    if (words[i].end >= 1800 && /[.?!,;:]["”’)]?$/.test(words[i].text)) break;
-  }
+  for (let i = 0; i < Math.min(14, words.length); i++) if (pause.test(words[i].text) && i >= 2) cut = i + 1;
+  if (cut) return cut;
+  for (let i = 0; i < words.length && words[i].end <= 3200; i++) cut = i + 1;
   return Math.max(Math.min(cut, 10), Math.min(3, words.length));
 }
 
-/** The opening phrase in the caption box: each word pops in on its own syllable and stays. */
-const Opening: React.FC<{ words: Word[]; ms: number }> = ({ words, ms }) => (
-  <div style={{ position: 'absolute', left: BLOCK_LEFT, top: CAPTION_TOP, width: BLOCK_WIDTH, boxSizing: 'border-box', minHeight: 1400 - CAPTION_TOP, display: 'flex', flexWrap: 'wrap', gap: '4px 14px', alignItems: 'center', alignContent: 'flex-start', background: INK, color: PAPER, border: `4px solid ${INK}`, padding: '16px 26px', fontSize: 70, fontWeight: 800, lineHeight: 1.15, letterSpacing: -1, fontFamily: INTER }}>
-    {words.map((w, i) => {
-      const since = ms - w.start;
-      const latest = since >= 0 && (i === words.length - 1 || ms < words[i + 1].start);
-      const pop = interpolate(since, [0, 110], [1.28, 1], { ...clamp, easing: Easing.out(Easing.cubic) });
-      return <span key={i} style={{ display: 'inline-block', visibility: since >= 0 ? 'visible' : 'hidden', transform: `scale(${pop})`, transformOrigin: '50% 70%', ...(latest ? { background: YELLOW, color: INK, padding: '0 12px', margin: '0 -2px' } : { padding: '0 2px' }) }}>{w.text}</span>;
-    })}
-  </div>
-);
+// The opening is set on a light ground whatever the artwork: paper, yellow and vermilion read at a glance, black does not.
+const LIGHT = ['#F7F7F4', '#EFFF00', '#FF5438', '#FF8068'];
+const openGround = (bg: string) => (LIGHT.includes(bg.toUpperCase()) ? bg : YELLOW);
+const OPEN_HOLD = 250, OPEN_LEAVE = 220; // ms the opening stays after its last word, and takes to slide away
+
+/**
+ * The first three seconds. The opening phrase fills the middle third of the frame at two to three times caption
+ * size, all of it there from the first frame, and each word goes solid as the voice says it. So what is on
+ * screen at 0 seconds is what is being said at 0 seconds, and it is never a caption caught mid-sentence.
+ */
+const BigOpen: React.FC<{ story: Story; words: Word[]; ms: number; t: number }> = ({ story, words, ms, t }) => {
+  const ground = openGround(artOf(story).bg);
+  const end = words[words.length - 1].end + OPEN_HOLD;
+  const fit = React.useMemo(() => {
+    let size = 200;
+    while (size > 92 && (rowsOf(words, size, 936, size * 0.24).length * size * 1.04 > 640 || words.some((w) => widthOf(w.text, size, -2) > 936))) size -= 6;
+    return { size, rows: rowsOf(words, size, 936, size * 0.24) };
+  }, [words]);
+  const away = interpolate(ms, [end, end + OPEN_LEAVE], [0, -1920], { ...clamp, easing: Easing.in(Easing.cubic) });
+  let n = 0;
+  return (
+    <AbsoluteFill style={{ background: ground, transform: `translateY(${away}px)`, color: INK, fontFamily: INTER }}>
+      <div style={{ position: 'absolute', left: 72, top: 196 }}><span style={{ fontFamily: GROTESK, fontWeight: 700, fontSize: 40, letterSpacing: -1.5 }}>pliny.</span></div>
+      <div style={{ position: 'absolute', left: 72, top: 640, width: 936, height: 640, display: 'flex', flexDirection: 'column', justifyContent: 'center', fontWeight: 800, fontSize: fit.size, lineHeight: 1.04, letterSpacing: -2 }}>
+        {fit.rows.map((row, r) => (
+          <div key={r} style={{ display: 'flex', gap: fit.size * 0.24, whiteSpace: 'nowrap' }}>
+            {row.map((w) => {
+              const i = n++;
+              const since = ms - w.start;
+              const latest = since >= 0 && (i === words.length - 1 || ms < words[i + 1].start);
+              return <span key={i} style={latest ? { background: INK, color: ground, padding: '0 14px', margin: '0 -14px' } : { opacity: since >= 0 ? 1 : 0.5 }}>{w.text}</span>;
+            })}
+          </div>
+        ))}
+      </div>
+      <div style={{ position: 'absolute', left: 72, top: 1330, width: 936, borderTop: `4px solid ${INK}`, paddingTop: 22, fontFamily: SERIF, fontSize: 60, lineHeight: 1.04, letterSpacing: -1 }}>{story.title}</div>
+      {t >= 0.5 ? <div style={{ position: 'absolute', right: 84, top: 500, transform: `rotate(-9deg) scale(${interpolate(t, [0.5, 0.65], [1.9, 1], { ...clamp, easing: Easing.out(Easing.cubic) })})`, opacity: interpolate(t, [0.5, 0.58], [0, 1], clamp), background: INK, padding: '10px 20px', fontFamily: GROTESK, fontWeight: 700, fontSize: 34, letterSpacing: 4, color: ground }}>TRUE STORY</div> : null}
+    </AbsoluteFill>
+  );
+};
 
 /** A small rotated stamp that thunks in: this really happened. */
 const Stamp: React.FC<{ t: number }> = ({ t }) => {
@@ -80,13 +144,16 @@ const Stamp: React.FC<{ t: number }> = ({ t }) => {
   );
 };
 
-const Caption: React.FC<{ line: Word[]; lit: number; dark: boolean }> = ({ line, lit, dark }) => (
-  <div style={{ position: 'absolute', left: BLOCK_LEFT, top: CAPTION_TOP, width: BLOCK_WIDTH, boxSizing: 'border-box', minHeight: 1400 - CAPTION_TOP, display: 'flex', flexWrap: 'wrap', gap: '4px 14px', alignItems: 'center', alignContent: 'flex-start', background: INK, color: PAPER, border: `4px solid ${INK}`, padding: '16px 26px', fontSize: 70, fontWeight: 800, lineHeight: 1.15, letterSpacing: -1, fontFamily: INTER }}>
-    {line.map((w, i) => (
-      <span key={i} style={i === lit ? { background: YELLOW, color: INK, padding: '0 12px', margin: '0 -2px' } : { padding: '0 2px' }}>{w.text}</span>
-    ))}
-  </div>
-);
+const Caption: React.FC<{ line: Word[]; lit: number; dark: boolean }> = ({ line, lit }) => {
+  const size = captionSize(line);
+  return (
+    <div style={{ position: 'absolute', left: BLOCK_LEFT, top: CAPTION_TOP, width: BLOCK_WIDTH, boxSizing: 'border-box', minHeight: CAPTION_BOTTOM - CAPTION_TOP, display: 'flex', flexWrap: 'wrap', gap: '0 28px', alignItems: 'center', alignContent: 'center', background: INK, color: PAPER, border: `4px solid ${INK}`, padding: '14px 26px', fontSize: size, fontWeight: 800, lineHeight: 1.14, letterSpacing: -1, fontFamily: INTER }}>
+      {line.map((w, i) => (
+        <span key={i} style={i === lit ? { background: YELLOW, color: INK, padding: '0 10px', margin: '0 -10px' } : undefined}>{w.text}</span>
+      ))}
+    </div>
+  );
+};
 
 const EndCard: React.FC<{ story: Story }> = ({ story }) => {
   return (
@@ -145,8 +212,9 @@ export const Reel: React.FC<{ story: Story }> = ({ story }) => {
 
   // The artwork pushes in from 100% to 112% across the story, then on to 118% through the cliffhanger.
   const push = t < cliffAt ? interpolate(t, [0, cliffAt], [1, 1.12], clamp) : interpolate(t, [cliffAt, endAt], [1.12, 1.18], clamp);
-  // In a cold open the artwork gives one quick pop at 1.2 seconds, so the frame keeps changing in the first three.
-  const scale = push + (cold && t >= 1.2 ? 0.07 * Math.exp(-(t - 1.2) * 7) : 0);
+  // In a cold open the artwork gives one quick pop as the big opening slides away.
+  const popAt = cold && opening > 0 ? (story.words[opening - 1].end + OPEN_HOLD) / 1000 : 1.2;
+  const scale = push + (cold && t >= popAt ? 0.07 * Math.exp(-(t - popAt) * 7) : 0);
 
   // When the first caption appears the big slab shrinks into the tab on top of the caption box, in about 300 ms,
   // so the title visibly becomes the caption's heading.
@@ -161,6 +229,9 @@ export const Reel: React.FC<{ story: Story }> = ({ story }) => {
   const line = lineAt >= 0 ? lines[lineAt] : null;
   let lit = -1;
   if (line) line.forEach((w, i) => { if (ms >= w.start) lit = i; });
+  // The big opening holds the frame until its phrase has been said, then slides away.
+  const openEnd = cold && opening > 0 ? story.words[opening - 1].end + OPEN_HOLD + OPEN_LEAVE : 0;
+  const bigOpen = cold && opening > 0 && ms < openEnd;
   const wash = interpolate(t, [cliffAt, cliffAt + 0.4], [0, 0.35], clamp);
   const progress = interpolate(t, [lead, cliffAt], [0, 100], clamp);
 
@@ -194,8 +265,8 @@ export const Reel: React.FC<{ story: Story }> = ({ story }) => {
               <span style={{ position: 'absolute', right: -6, top: -7, width: 24, height: 24, borderRadius: 12, background: YELLOW, border: `3px solid ${INK}`, boxSizing: 'border-box' }} />
             </div>
           ) : null}
-          {cold ? <Stamp t={t} /> : null}
-          {line ? <Caption line={line} lit={lit} dark={dark} /> : cold && opening > 0 ? <Opening words={story.words.slice(0, opening)} ms={ms} /> : null}
+          {cold && !bigOpen ? <Stamp t={t} /> : null}
+          {line ? <Caption line={line} lit={lit} dark={dark} /> : null}
           <div style={{ position: 'absolute', left: mix(60, BLOCK_LEFT), bottom: mix(520, 1920 - CAPTION_TOP), width: mix(870, BLOCK_WIDTH), height: mix(bigHeight, tabHeight), boxSizing: 'border-box', overflow: 'hidden', background: PAPER, borderStyle: 'solid', borderColor: INK, borderWidth: `4px 4px ${mix(4, 0)}px 4px`, boxShadow: `${mix(16, 0)}px ${mix(16, 0)}px 0 ${INK}` }}>
             {tuck < 1 ? <span style={{ position: 'absolute', left: 44, top: 40, width: 870 - 96, fontFamily: SERIF, fontWeight: 400, fontSize: big, lineHeight: 0.95, letterSpacing: -2, color: INK, opacity: 1 - Math.min(1, tuck * 2), transform: `scale(${mix(1, tabSize / big)})`, transformOrigin: '0% 0%' }}>{story.title}</span> : null}
             {tuck > 0 ? <span style={{ position: 'absolute', left: 30, top: 22, width: BLOCK_WIDTH - 68, fontFamily: SERIF, fontWeight: 400, fontSize: tabSize, lineHeight: 1.06, letterSpacing: -1, color: INK, opacity: Math.max(0, tuck * 2 - 1) }}>{story.title}</span> : null}
@@ -207,6 +278,7 @@ export const Reel: React.FC<{ story: Story }> = ({ story }) => {
           <EndCard story={story} />
         </AbsoluteFill>
       ) : null}
+      {bigOpen ? <BigOpen story={story} words={story.words.slice(0, opening)} ms={ms} t={t} /> : null}
       {/* The designed cover sits on the first two frames, too brief to notice, so the networks have it to use as the thumbnail. */}
       {frame < COVER_FRAMES ? <Cover story={story} /> : null}
     </AbsoluteFill>

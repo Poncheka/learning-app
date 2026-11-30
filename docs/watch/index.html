@@ -43,7 +43,7 @@ h1 { margin: 0; font-family: 'Instrument Serif', serif; font-weight: 400; font-s
 .tags::-webkit-scrollbar { display: none; }
 .tag { flex: none; height: 34px; padding: 0 14px; border-radius: 17px; border: 1.5px solid var(--ink); background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; white-space: nowrap; }
 .tag[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
-.list { padding: 0 20px 40px; }
+.list { padding: 0 20px 150px; }
 .row { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .thumb { width: 84px; height: 112px; flex: none; overflow: hidden; background: var(--line); }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -54,6 +54,17 @@ h1 { margin: 0; font-family: 'Instrument Serif', serif; font-weight: 400; font-s
 .play { width: 44px; height: 44px; border-radius: 22px; background: var(--ink); color: var(--paper); display: flex; align-items: center; justify-content: center; flex: none; }
 .note { padding: 28px 0; font-size: 15px; color: var(--soft); }
 .note a { font-weight: 700; text-decoration: underline; }
+/* The waitlist form stays at the foot of the screen, the same as on a story page. */
+.dock { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1.5px solid var(--ink); padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); }
+.dock-in { max-width: 448px; margin: 0 auto; }
+.dock label { display: block; font-weight: 600; font-size: 15px; margin-bottom: 8px; }
+.form-row { display: flex; gap: 10px; }
+.form-row input { height: 52px; border-radius: 26px; border: 1.5px solid var(--ink); background: #fff; padding: 0 20px; font: inherit; font-size: 17px; color: var(--ink); flex: 1; min-width: 0; -webkit-appearance: none; appearance: none; }
+.form-row button { height: 52px; border-radius: 26px; border: 0; background: var(--ink); color: var(--paper); padding: 0 24px; font: inherit; font-size: 17px; font-weight: 600; flex: none; cursor: pointer; }
+.form-row button[disabled] { opacity: .6; cursor: default; }
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.error { color: #C42B0E; font-size: 14px; font-weight: 500; margin: 8px 4px 0; }
+.joined-line { font-weight: 600; font-size: 16px; padding: 10px 0; margin: 0; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -65,12 +76,46 @@ h1 { margin: 0; font-family: 'Instrument Serif', serif; font-weight: 400; font-s
   <div class="tags" id="tags" hidden></div>
   <div class="list" id="list"><p class="note">Loading the stories.</p></div>
 </div>
+<div class="dock" id="dock">
+  <form class="dock-in" id="dock-form" novalidate>
+    <label for="dock-email">Get stories like this, made for you</label>
+    <div class="form-row">
+      <input id="dock-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="you@email.com" required>
+      <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <button type="submit">Join</button>
+    </div>
+    <p class="error" hidden></p>
+  </form>
+</div>
 <script>
 (function () {
   // Where the visitor came from rides along to the story page, so plays can be counted by source.
   var src = (new URLSearchParams(location.search).get('src') || 'watch').replace(/[^a-z0-9_-]/gi, '').slice(0, 60) || 'watch';
   var list = document.getElementById('list'), tags = document.getElementById('tags'), find = document.getElementById('find'), q = document.getElementById('q');
-  document.getElementById('join').href = '/?src=' + encodeURIComponent(src);
+  // The pill at the top takes you to the form at the foot of the page.
+  document.getElementById('join').addEventListener('click', function (e) { e.preventDefault(); var box = document.getElementById('dock-email'); if (box) box.focus(); });
+
+  var form = document.getElementById('dock-form'), error = form.querySelector('.error'), button = form.querySelector('button');
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var email = form.elements.email.value.trim();
+    var fail = function (text) { error.textContent = text; error.hidden = false; };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return fail(email ? 'Enter a valid email address.' : 'Add your email to join.');
+    error.hidden = true; button.disabled = true;
+    fetch('https://ctssexvgotcdbuvlkrou.supabase.co/functions/v1/site', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, source: 'watch', ref: null, interests: [], story: null, src: src, from: null, website: form.elements.website.value })
+    })
+      .then(function (res) { return res.json().then(function (d) { return { ok: res.ok, d: d }; }); })
+      .then(function (r) {
+        if (!r.ok) return fail(r.d.error || 'That did not save. Please try again.');
+        form.innerHTML = '<p class="joined-line">You\u2019re on the list. Pick a story and hear how it ends.</p>';
+        document.getElementById('join').hidden = true;
+      })
+      .catch(function () { fail('That did not save. Check your connection and try again.'); })
+      .then(function () { button.disabled = false; });
+  });
   var stories = [], tag = '';
 
   function el(name, cls, text) { var n = document.createElement(name); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }

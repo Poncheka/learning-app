@@ -4,7 +4,9 @@
 //   yt_setup  two or three sentences that set the story up, for the YouTube description.
 //   ig_line   one plain sentence of what the story is about, for the Instagram caption.
 //   ig_hook   a shorter first line for Instagram, only where the story's own hook runs past 125 characters.
-export type Words = { yt_title: string; yt_setup: string; ig_line: string; ig_hook?: string };
+//   skip_open how many words of attribution to drop from the start of the video ("According to one account," is 4).
+//             Only set where the rest of the sentence stays accurate on its own. Left out, nothing is dropped.
+export type Words = { yt_title: string; yt_setup: string; ig_line: string; ig_hook?: string; skip_open?: number };
 
 export const COPY: Record<string, Words> = {
   "why-did-people-sell-their-wives": {

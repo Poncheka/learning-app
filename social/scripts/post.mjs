@@ -1,5 +1,5 @@
 // Makes one post from start to finish: asks which story is next, times its words, renders the Reel and
-// its cover, uploads both, and tells the server, which files drafts with Buffer for Instagram and YouTube. Scheduled runs publish through Buffer's queue; runs by hand make drafts.
+// its cover, uploads both, and tells the server, which files drafts with Buffer for Instagram and YouTube. Every run is booked to publish; PUBLISH=0 makes drafts instead.
 // Needs SOCIAL_TOKEN in the environment. OPEN (classic or cold) and SPEED (1, 1.1) are settings.
 // Usage: node scripts/post.mjs
 import { execFileSync } from 'node:child_process';
@@ -31,6 +31,16 @@ writeFileSync(audio, Buffer.from(await (await fetch(story.audio_url)).arrayBuffe
 writeFileSync(`work/${story.slug}.txt`, story.script);
 console.log(execFileSync('python3', ['scripts/align.py', audio, `work/${story.slug}.txt`, `work/${story.slug}.words.json`]).toString().trim());
 const timed = JSON.parse(readFileSync(`work/${story.slug}.words.json`, 'utf8'));
+// An opening attribution ("According to one account,") can be dropped from the sound and the words, where the
+// server says the rest of the sentence stands on its own. The recording is trimmed to start at the next word.
+if (story.skip > 0 && timed.words[story.skip]) {
+  const from = Math.max(0, timed.words[story.skip].start - 60);
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-ss', String(from / 1000), '-i', audio, '-c:a', 'libmp3lame', '-b:a', '128k', `${audio}.cut.mp3`]);
+  execFileSync('mv', [`${audio}.cut.mp3`, audio]);
+  timed.words = timed.words.slice(story.skip).map((w) => ({ ...w, start: Math.max(0, w.start - from), end: Math.max(0, w.end - from) }));
+  timed.words[0].text = timed.words[0].text.charAt(0).toUpperCase() + timed.words[0].text.slice(1);
+  timed.duration_ms -= from;
+}
 const data = { slug: story.slug, title: story.title, tag: story.tag, art: story.art, sources: story.sources ?? undefined, audio: `audio/${story.slug}.mp3`, duration_ms: timed.duration_ms, words: timed.words };
 writeFileSync(`data/${story.slug}.json`, JSON.stringify(data));
 
@@ -41,11 +51,13 @@ const name = `${story.slug}${open === 'cold' ? '-cold' : ''}${speed !== 1 ? `-${
 
 await put(upload.video, `out/${name}.mp4`, 'video/mp4');
 await put(upload.cover, `out/${story.slug}-cover.jpg`, 'image/jpeg');
-// The thumbnail is the video's very first frame, which holds the designed cover.
+// The thumbnail is the video's very first frame: the opening sentence, big, on its bright ground.
 const thumb = 0;
-// A run on the schedule is booked to publish. A run started by hand is filed as a draft, for testing.
-const publish = process.env.GITHUB_EVENT_NAME === 'schedule' || process.env.PUBLISH === '1';
-const sent = { action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish };
+// Every run is booked to publish at the next free posting times, whether the schedule or a person started it.
+// PUBLISH=0 files drafts instead, for trying something without posting it.
+const publish = process.env.PUBLISH !== '0';
+// The template version, kept in step with TEMPLATE in src/Reel.tsx.
+const sent = { action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish, template: 'v2' };
 // The Reel and the Short are filed first, so they go out even if the longer video runs out of time.
 console.log(JSON.stringify(await ask(sent), null, 1));
 
