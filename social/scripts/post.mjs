@@ -57,7 +57,7 @@ const thumb = 0;
 // PUBLISH=0 files drafts instead, for trying something without posting it.
 const publish = process.env.PUBLISH !== '0';
 // The template version, kept in step with TEMPLATE in src/Reel.tsx.
-const sent = { action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish, template: 'v2' };
+const sent = { action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish, template: 'v3' };
 // The Reel and the Short are filed first, so they go out even if the longer video runs out of time.
 console.log(JSON.stringify(await ask(sent), null, 1));
 

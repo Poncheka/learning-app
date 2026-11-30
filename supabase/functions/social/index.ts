@@ -58,6 +58,10 @@ function artOf(id: string): number {
   return h % 30;
 }
 
+// The background color of each of the thirty card artworks, in order. Two posts in a row should not share one.
+const CARD_BG = ["#FF5438", "#EFFF00", "#2447FF", "#F7F7F4", "#17191B", "#FF8068", "#8D82FF", "#FF5438", "#EFFF00", "#2447FF", "#F7F7F4", "#FF8068", "#17191B", "#FF5438", "#EFFF00", "#8D82FF", "#2447FF", "#F7F7F4", "#FF5438", "#FF8068", "#EFFF00", "#17191B", "#8D82FF", "#2447FF", "#F7F7F4", "#FF5438", "#EFFF00", "#FF8068", "#17191B", "#8D82FF"];
+const colorOf = (topicId: string): string => CARD_BG[artOf(topicId)];
+
 // Hashtags for each interest. Instagram gets all of them, YouTube the first two and #shorts.
 const TAGS: Record<string, string> = {
   "money and scams": "#scams #conartist #history #truestory",
@@ -189,8 +193,13 @@ async function next() {
   const stale = (done ?? []).find((p: any) => p.status === "rendering" && p.channel === "instagram" && new Date(p.created_at).getTime() < hourAgo);
   const taken = new Set((done ?? []).map((p: any) => p.topic_id));
   const lastTag = String((done?.[0] as any)?.topics?.tag ?? "").toLowerCase();
+  const lastColor = done?.[0] ? colorOf((done[0] as any).topic_id) : "";
   const open = (ready ?? []).filter((t: any) => !taken.has(t.id));
-  const pick = (stale && (ready ?? []).find((t: any) => t.id === stale.topic_id)) || open.find((t: any) => String(t.tag ?? "").toLowerCase() !== lastTag) || open[0];
+  // The queue is reordered, never the artwork: the next story is the first whose card is a different color from
+  // the last post's, and a different interest too when there is one. A story keeps the art it was given.
+  const fresh = (t: any) => colorOf(t.id) !== lastColor;
+  const other = (t: any) => String(t.tag ?? "").toLowerCase() !== lastTag;
+  const pick = (stale && (ready ?? []).find((t: any) => t.id === stale.topic_id)) || open.find((t: any) => fresh(t) && other(t)) || open.find(fresh) || open.find(other) || open[0];
   if (!pick) return json({ story: null, left: 0 });
 
   const { data: hook } = await db.from("segments").select("script, audio_path, duration_sec, voice").eq("lesson_id", pick.public_lesson_id).eq("position", 1).maybeSingle();

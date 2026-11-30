@@ -45,6 +45,10 @@ export function wrapTitle(title: string, size: number, max: number, spacing = -1
 }
 
 /** The story's artwork: the same stock background the app and the story page show, cut to its square. */
+// The text color each of the thirty card backgrounds carries in the app, in the same order as the artwork.
+const CARD_TEXT: string[] = ["#17191B","#17191B","#F7F7F4","#17191B","#F7F7F4","#17191B","#17191B","#F7F7F4","#17191B","#F7F7F4","#17191B","#17191B","#F7F7F4","#17191B","#17191B","#17191B","#F7F7F4","#17191B","#F7F7F4","#17191B","#17191B","#F7F7F4","#17191B","#F7F7F4","#17191B","#17191B","#17191B","#17191B","#F7F7F4","#17191B"];
+/** The color text takes on a story's card: ink on most, paper on the blue, black and two of the vermilion cards. */
+export const textOf = (story: Story) => CARD_TEXT[story.art % 30];
 export const artOf = (story: Story) => (stock as { bg: string; inner: string }[])[story.art % 30];
 /** Text that sits straight on the artwork's background color: paper on ink and blue, ink on the rest. */
 export const onBackground = (bg: string) => (['#17191B', '#2447FF'].includes(bg.toUpperCase()) ? PAPER : INK);
