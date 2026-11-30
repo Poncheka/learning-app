@@ -93,36 +93,42 @@ function sourcesLine(topic: any): string {
   return names.size ? `Sources: ${[...names].slice(0, 4).join(", ")}.` : "";
 }
 
-/** The Instagram caption: hook, where to hear the rest, what it is about, hashtags, the voice disclosure. Never the ending. */
-function instagramWords(topic: any): string {
+// One line on what Pliny is, for people meeting it through a post. The setting social_about changes it without a deploy.
+const ABOUT = "Pliny is a new app that tells short true stories, picked for what you're curious about. Coming soon.";
+
+/**
+ * The Instagram caption, each part on its own with a blank line between: the hook, where to hear the rest,
+ * what Pliny is and how to join, and the hashtags. Never the ending. The post is marked as AI-generated
+ * through Instagram's own label, so the caption does not say it again.
+ */
+function instagramWords(topic: any, about: string): string {
   const words = COPY[String(topic.slug ?? "")];
   const hook = plain(words?.ig_hook ?? topic.hook ?? topic.title);
-  return [hook, "Full story, free: link in bio.", words?.ig_line ? plain(words.ig_line) : "", tagsOf(topic), "Narrated with AI voice."].filter(Boolean).join("\n");
+  return [hook, "Full story, free: link in bio.", `${about} Join the waitlist: link in bio.`, tagsOf(topic)].filter(Boolean).join("\n\n");
 }
 
 /** The YouTube title and description. No links, because Shorts descriptions cannot carry clickable ones. */
-function youtubeWords(topic: any): { title: string; text: string } {
+function youtubeWords(topic: any, about: string): { title: string; text: string } {
   const words = COPY[String(topic.slug ?? "")];
   const title = plain(words?.yt_title ?? topic.title).slice(0, 100);
   const tags = `${tagsOf(topic).split(" ").slice(0, 2).join(" ")} #shorts`;
-  const text = [plain(words?.yt_setup ?? topic.hook ?? topic.title), "Hear how it ends: link on our channel page.", sourcesLine(topic), "Narrated with AI voice.", tags].filter(Boolean).join("\n");
+  const text = [plain(words?.yt_setup ?? topic.hook ?? topic.title), "Hear how it ends: link on our channel page.", `${about} Join the waitlist: link on our channel page.`, sourcesLine(topic), tags].filter(Boolean).join("\n\n");
   return { title, text };
 }
 
 const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 
 /** The whole story on YouTube: the same title, a description with a link that works (regular videos allow them), chapters and sources. */
-function fullWords(topic: any, chapters: { title: string; start: number }[]): { title: string; text: string } {
+function fullWords(topic: any, chapters: { title: string; start: number }[], about: string): { title: string; text: string } {
   const words = COPY[String(topic.slug ?? "")];
   const title = plain(words?.yt_title ?? topic.title).slice(0, 100);
   const marks = chapters.length >= 2 ? chapters.map((c) => `${clock(c.start)} ${plain(c.title)}`).join("\n") : "";
   const sources = (Array.isArray(topic.sources) ? topic.sources : []).slice(0, 8).map((s: any) => `${plain(s?.title ?? "")} ${String(s?.url ?? "")}`.trim()).filter(Boolean);
   const text = [
     plain(words?.yt_setup ?? topic.hook ?? topic.title),
-    "Want stories like this made for you? Join the waitlist: https://itspliny.com/?src=yt_full",
+    `${about} Join the waitlist: https://itspliny.com/?src=yt_full`,
     marks,
     sources.length ? `Sources:\n${sources.join("\n")}` : "",
-    "Narrated with AI voice.",
     tagsOf(topic).split(" ").slice(0, 3).join(" "),
   ].filter(Boolean).join("\n\n");
   return { title, text };
@@ -237,7 +243,9 @@ async function next() {
 // When posts go out, in Pacific time, every day. Each slot is picked to land well on both coasts:
 // Instagram at East Coast lunch and East Coast evening, YouTube a few hours after Instagram.
 // The settings social_instagram_times and social_youtube_times ("09:30,17:30") change them without a deploy.
-const TIMES: Record<Channel, string> = { instagram: "09:30,17:30", youtube: "13:00,18:00" };
+// Buffer allows a YouTube channel two posts a day, and a story is two there (its Short and its whole video),
+// so YouTube takes one story a day. The rest queue up on the days that follow; none is skipped.
+const TIMES: Record<Channel, string> = { instagram: "09:30,17:30", youtube: "13:00" };
 const ZONE = "America/Los_Angeles";
 const zoneParts = (at: Date): Record<string, number> =>
   Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: ZONE, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }).formatToParts(at).map((p) => [p.type, Number(p.value)]));
@@ -277,8 +285,9 @@ async function file(channel: Kind, topic: any, videoPath: string, coverPath: str
   if (!channelId) return { channel, ok: true, drafted: false, note: "No Buffer channel is set for this one." };
 
   const url = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/${FILES}/${videoPath}`;
-  const yt = channel === "youtube" ? youtubeWords(topic) : channel === "youtube_full" ? fullWords(topic, chapters) : null;
-  const text = yt ? yt.text : instagramWords(topic);
+  const about = plain(await setting("social_about", ABOUT));
+  const yt = channel === "youtube" ? youtubeWords(topic, about) : channel === "youtube_full" ? fullWords(topic, chapters, about) : null;
+  const text = yt ? yt.text : instagramWords(topic, about);
   const metadata = yt
     ? { youtube: { title: yt.title, type: channel === "youtube_full" ? "regularVideo" : "short", privacy: "public", madeForKids: false, isAiGenerated: true, categoryId: "27" } }
     : { instagram: { type: "reel", shouldShareToFeed: true, isAiGenerated: true } };

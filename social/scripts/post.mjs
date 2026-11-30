@@ -59,7 +59,9 @@ const publish = process.env.PUBLISH !== '0';
 // The template version, kept in step with TEMPLATE in src/Reel.tsx.
 const sent = { action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish, template: 'v3' };
 // The Reel and the Short are filed first, so they go out even if the longer video runs out of time.
-console.log(JSON.stringify(await ask(sent), null, 1));
+// If one channel refuses the post, the other still has it, and the whole-story video is still made. The run fails at the end.
+let trouble = null;
+try { console.log(JSON.stringify(await ask(sent), null, 1)); } catch (err) { trouble = err; console.log(String(err)); }
 
 // The whole story as a wide video for YouTube, when every part has a recording. If it fails, the Short and Reel still go out.
 let full;
@@ -80,3 +82,4 @@ if (process.env.FULL !== '0' && parts?.length && upload.full) {
   }
 }
 if (full) console.log(JSON.stringify(await ask({ ...sent, full }), null, 1));
+if (trouble) throw trouble;
