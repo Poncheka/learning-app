@@ -124,11 +124,14 @@ function fullWords(topic: any, chapters: { title: string; start: number }[], abo
   const title = plain(words?.yt_title ?? topic.title).slice(0, 100);
   const marks = chapters.length >= 2 ? chapters.map((c) => `${clock(c.start)} ${plain(c.title)}`).join("\n") : "";
   const sources = (Array.isArray(topic.sources) ? topic.sources : []).slice(0, 8).map((s: any) => `${plain(s?.title ?? "")} ${String(s?.url ?? "")}`.trim()).filter(Boolean);
+  // The waitlist line and the site come first, where YouTube shows them without opening the description.
+  // The sources and the voice note live here and on the end card, and nowhere else in the video.
   const text = [
+    "Want stories like this, made for whatever you're into? Join the waitlist at https://itspliny.com/?src=yt_full",
     plain(words?.yt_setup ?? topic.hook ?? topic.title),
-    `${about} Join the waitlist: https://itspliny.com/?src=yt_full`,
     marks,
     sources.length ? `Sources:\n${sources.join("\n")}` : "",
+    "Narrated with AI voice.",
     tagsOf(topic).split(" ").slice(0, 3).join(" "),
   ].filter(Boolean).join("\n\n");
   return { title, text };
@@ -150,10 +153,10 @@ async function sync(): Promise<{ checked: number; changed: number; cleared: numb
   let changed = 0;
   for (const post of open ?? []) {
     try {
-      const got = (await buffer("query($i: PostInput!) { post(input: $i) { status dueAt sentAt externalLink } }", { i: { id: post.buffer_post_id } })).post;
+      const got = (await buffer("query($i: PostInput!) { post(input: $i) { status dueAt sentAt externalLink error { message rawError } } }", { i: { id: post.buffer_post_id } })).post;
       const status = got.status === "sent" ? "posted" : got.status === "scheduled" || got.status === "sending" ? "scheduled" : got.status === "error" ? "error" : "draft";
       if (status === post.status && status === "draft") continue;
-      await db.from("posts").update({ status, scheduled_for: got.dueAt ?? null, posted_at: got.sentAt ?? null, link: got.externalLink ?? null, approved_at: status === "draft" ? null : undefined }).eq("id", post.id);
+      await db.from("posts").update({ status, scheduled_for: got.dueAt ?? null, posted_at: got.sentAt ?? null, link: got.externalLink ?? null, ...(status === "error" ? { error: `Buffer: ${String(got.error?.rawError ?? got.error?.message ?? "the post failed").slice(0, 400)}` } : {}) }).eq("id", post.id);
       if (status !== post.status) changed++;
     } catch (_err) {
       // A post deleted in Buffer, or Buffer having a bad minute: leave the row as it is and try again next time.
@@ -234,7 +237,7 @@ async function next() {
   const wiki = (Array.isArray(pick.sources) ? pick.sources : []).every((s: any) => /wikipedia\.org/.test(String(s?.url ?? "")));
   return json({
     left: Math.max(0, open.length - (stale ? 0 : 1)),
-    story: { post_id: postId, slug: pick.slug, title: pick.title, tag: pick.tag && pick.tag !== "Off the map" ? pick.tag : null, art: artOf(pick.id), sources: wiki ? "Sources: Wikipedia" : null, skip: COPY[String(pick.slug)]?.skip_open ?? 0, script: hook.script, audio_url: audio?.signedUrl ?? null },
+    story: { post_id: postId, slug: pick.slug, title: pick.title, tag: pick.tag && pick.tag !== "Off the map" ? pick.tag : null, art: artOf(pick.id), sources: wiki ? "Sources: Wikipedia" : null, skip: COPY[String(pick.slug)]?.skip_open ?? 0, hook: plain(COPY[String(pick.slug)]?.ig_hook ?? pick.hook ?? ""), script: hook.script, audio_url: audio?.signedUrl ?? null },
     parts,
     upload: { video: video.data?.signedUrl ?? null, cover: cover.data?.signedUrl ?? null, full: wide.data?.signedUrl ?? null },
   });
@@ -334,10 +337,18 @@ async function rendered(body: Record<string, unknown>) {
   let after = new Date(Date.now() + 20 * 60_000);
   for (const channel of CHANNELS) {
     const due = publish ? await nextSlot(channel, after) : null;
+    // Buffer's free plan holds ten booked posts a channel, and YouTube takes one story a day against Instagram's
+    // two, so its queue would only grow. A story whose YouTube time is more than a few days off skips YouTube
+    // for now: Instagram still gets it, and YouTube's queue stays at four stories or fewer.
+    const ahead = Number(await setting("social_youtube_days_ahead", "4")) || 4;
+    if (channel === "youtube" && due && due.getTime() - Date.now() > ahead * 86400_000) {
+      const { data: has } = await db.from("posts").select("id").eq("topic_id", post.topic_id).eq("channel", "youtube").maybeSingle();
+      if (!has) { results.push({ channel, ok: true, skipped: true, note: "YouTube's queue is full for now, so this story goes to Instagram only." }); continue; }
+    }
     if (due) after = due;
     results.push(await file(channel, post.topics, videoPath, `${post.id}/cover.jpg`, thumb, turn, due));
     // The whole story goes up a quarter of an hour before its Short, so it is there for anyone who goes looking.
-    const full = body.full as { chapters?: { title: string; start: number }[] } | undefined;
+    const full = body.full as { chapters?: { title: string; start: number }[]; duration_ms?: number } | undefined;
     if (channel === "youtube" && full) {
       const wide = `${post.id}/full.mp4`;
       const there = await fetch(`${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/${FILES}/${wide}`, { method: "HEAD" });
@@ -345,13 +356,14 @@ async function rendered(body: Record<string, unknown>) {
       const { data: short } = await db.from("posts").select("scheduled_for").eq("topic_id", post.topic_id).eq("channel", "youtube").maybeSingle();
       const soonest = Date.now() + 20 * 60_000;
       const wideDue = publish && short?.scheduled_for ? new Date(Math.max(new Date(short.scheduled_for).getTime() - 15 * 60_000, soonest)) : null;
-      if (there.ok) results.push(await file("youtube_full", post.topics, wide, `${post.id}/cover.jpg`, 0, null, wideDue, Array.isArray(full.chapters) ? full.chapters : []));
+      // The whole video's length is kept with its row, to work out the share of it people watch.
+      if (there.ok) results.push(await file("youtube_full", post.topics, wide, `${post.id}/cover.jpg`, 0, Number.isInteger(full.duration_ms) ? (full.duration_ms as number) : null, wideDue, Array.isArray(full.chapters) ? full.chapters : []));
     }
   }
   // Which template made the video, so skip rate and watch time can be compared by version.
   const template = typeof body.template === "string" ? body.template.slice(0, 20) : null;
   if (template) await db.from("posts").update({ template }).eq("topic_id", post.topic_id).in("channel", [...CHANNELS]).is("template", null);
-  await db.from("posts").update({ template: "full-v1" }).eq("topic_id", post.topic_id).eq("channel", "youtube_full").is("template", null);
+  await db.from("posts").update({ template: "full-v2" }).eq("topic_id", post.topic_id).eq("channel", "youtube_full").is("template", null);
   const failed = results.filter((r) => !r.ok);
   return json({ ok: failed.length === 0, results }, failed.length ? 502 : 200);
 }

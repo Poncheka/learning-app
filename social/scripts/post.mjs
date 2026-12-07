@@ -41,7 +41,7 @@ if (story.skip > 0 && timed.words[story.skip]) {
   timed.words[0].text = timed.words[0].text.charAt(0).toUpperCase() + timed.words[0].text.slice(1);
   timed.duration_ms -= from;
 }
-const data = { slug: story.slug, title: story.title, tag: story.tag, art: story.art, sources: story.sources ?? undefined, audio: `audio/${story.slug}.mp3`, duration_ms: timed.duration_ms, words: timed.words };
+const data = { slug: story.slug, title: story.title, tag: story.tag, art: story.art, sources: story.sources ?? undefined, hook: story.hook || undefined, audio: `audio/${story.slug}.mp3`, duration_ms: timed.duration_ms, words: timed.words };
 writeFileSync(`data/${story.slug}.json`, JSON.stringify(data));
 
 const open = process.env.OPEN === 'classic' ? 'classic' : 'cold';
@@ -51,21 +51,26 @@ const name = `${story.slug}${open === 'cold' ? '-cold' : ''}${speed !== 1 ? `-${
 
 await put(upload.video, `out/${name}.mp4`, 'video/mp4');
 await put(upload.cover, `out/${story.slug}-cover.jpg`, 'image/jpeg');
-// The thumbnail is the video's very first frame: the opening sentence, big, on its bright ground.
-const thumb = 0;
+// The thumbnail is taken from the cover the video closes on: the hook, set big. These lengths match CLIFF, SWIPE,
+// HOLD and OUTRO in src/Reel.tsx: keep them in step.
+const thumb = Math.round(timed.duration_ms + (2.3 + 0.45 + 4 + 0.3) * 1000);
 // Every run is booked to publish at the next free posting times, whether the schedule or a person started it.
 // PUBLISH=0 files drafts instead, for trying something without posting it.
 const publish = process.env.PUBLISH !== '0';
 // The template version, kept in step with TEMPLATE in src/Reel.tsx.
-const sent = { action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish, template: 'v3' };
+const sent = { action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish, template: 'v4' };
 // The Reel and the Short are filed first, so they go out even if the longer video runs out of time.
 // If one channel refuses the post, the other still has it, and the whole-story video is still made. The run fails at the end.
 let trouble = null;
-try { console.log(JSON.stringify(await ask(sent), null, 1)); } catch (err) { trouble = err; console.log(String(err)); }
+let filed = null;
+try { filed = await ask(sent); console.log(JSON.stringify(filed, null, 1)); } catch (err) { trouble = err; console.log(String(err)); }
+// When YouTube has no room for this story, its whole-story video is not made either.
+const youtube = filed?.results?.find((r) => r.channel === 'youtube');
+const wantFull = !!youtube && !youtube.skipped && !!youtube.buffer_post_id;
 
 // The whole story as a wide video for YouTube, when every part has a recording. If it fails, the Short and Reel still go out.
 let full;
-if (process.env.FULL !== '0' && parts?.length && upload.full) {
+if (process.env.FULL !== '0' && wantFull && parts?.length && upload.full) {
   try {
     const { makeFull } = await import('./full.mjs');
     const files = [];
@@ -76,7 +81,7 @@ if (process.env.FULL !== '0' && parts?.length && upload.full) {
     }
     const made = await makeFull({ slug: story.slug, title: story.title, tag: story.tag, art: story.art, sources: story.sources }, files);
     await put(upload.full, made.output, 'video/mp4');
-    full = { chapters: made.chapters };
+    full = { chapters: made.chapters, duration_ms: made.duration_ms };
   } catch (err) {
     console.log('The whole-story video was not made:', String(err).slice(0, 300));
   }

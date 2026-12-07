@@ -5,7 +5,7 @@ import { continueRender, delayRender, staticFile } from 'remotion';
 import stock from './stock.json';
 
 export type Word = { text: string; start: number; end: number; para_end?: boolean };
-export type Story = { slug: string; title: string; tag: string | null; art: number; sources?: string; audio: string; duration_ms: number; words: Word[]; /** How the Reel opens: 'classic' holds the title over the sting, 'cold' starts on the voice at frame 0. */ open?: 'classic' | 'cold' };
+export type Story = { slug: string; title: string; tag: string | null; art: number; sources?: string; audio: string; duration_ms: number; words: Word[]; /** How the Reel opens: 'classic' holds the title over the sting, 'cold' starts on the voice at frame 0. */ open?: 'classic' | 'cold'; hook?: string };
 
 export const INK = '#17191B', PAPER = '#F7F7F4', YELLOW = '#EFFF00';
 export const SERIF = "'Instrument Serif', serif", GROTESK = "'Space Grotesk', sans-serif", INTER = 'Inter, system-ui, sans-serif';

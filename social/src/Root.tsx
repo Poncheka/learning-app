@@ -11,7 +11,7 @@ export const Root: React.FC = () => (
   <>
     <Composition id="Reel" component={Reel} width={1080} height={1920} fps={FPS} durationInFrames={300} defaultProps={{ story: sample }}
       calculateMetadata={({ props }) => ({ durationInFrames: reelFrames(props.story) })} />
-    <Composition id="Full" component={Full} width={1920} height={1080} fps={FULL_FPS} durationInFrames={120} defaultProps={{ story: { ...sample, chapters: [{ title: 'The opening', start: 0 }] } as FullStory }}
+    <Composition id="Full" component={Full} width={1920} height={1080} fps={FULL_FPS} durationInFrames={120} defaultProps={{ story: { ...sample, chapters: [{ title: 'The opening', start: 2600 }], intro: 2600 } as FullStory }}
       calculateMetadata={({ props }) => ({ durationInFrames: fullFrames(props.story) })} />
     <Still id="Cover" component={Cover} width={1080} height={1920} defaultProps={{ story: sample }} />
   </>
