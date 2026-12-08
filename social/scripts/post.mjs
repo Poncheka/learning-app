@@ -51,14 +51,13 @@ const name = `${story.slug}${open === 'cold' ? '-cold' : ''}${speed !== 1 ? `-${
 
 await put(upload.video, `out/${name}.mp4`, 'video/mp4');
 await put(upload.cover, `out/${story.slug}-cover.jpg`, 'image/jpeg');
-// The thumbnail is taken from the cover the video closes on: the hook, set big. These lengths match CLIFF, SWIPE,
-// HOLD and OUTRO in src/Reel.tsx: keep them in step.
-const thumb = Math.round(timed.duration_ms + (2.3 + 0.45 + 4 + 0.3) * 1000);
+// The thumbnail is the video's first frame, which is its cover: the hook, set big. Instagram ignores any other point.
+const thumb = 0;
 // Every run is booked to publish at the next free posting times, whether the schedule or a person started it.
 // PUBLISH=0 files drafts instead, for trying something without posting it.
 const publish = process.env.PUBLISH !== '0';
 // The template version, kept in step with TEMPLATE in src/Reel.tsx.
-const sent = { action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish, template: 'v4' };
+const sent = { action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish, template: 'v5' };
 // The Reel and the Short are filed first, so they go out even if the longer video runs out of time.
 // If one channel refuses the post, the other still has it, and the whole-story video is still made. The run fails at the end.
 let trouble = null;

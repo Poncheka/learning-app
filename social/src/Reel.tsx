@@ -7,19 +7,17 @@ import { AbsoluteFill, Audio, Easing, Sequence, interpolate, staticFile, useCurr
 import { GROTESK, INK, INTER, SERIF, YELLOW, artOf, textOf, useFonts, type Story, type Word } from './parts';
 import { Cover } from './Cover';
 
-export const TEMPLATE = 'v4';
+export const TEMPLATE = 'v5';
 export const FPS = 30;
 const STING_SKIP = 0.33; // silence at the head of the sting's file
 const CLIFF = 2.3;  // after the last word the sting plays, then the end card swipes up
 const SWIPE = 0.45; // how long the end card takes to arrive
 const HOLD = 4;     // how long the end card holds once it has arrived
-// The video closes on its cover for a beat: the hook, set big. That frame is what the networks are pointed at
-// for the thumbnail, so the grid shows the hook and not the first words of the narration.
-export const OUTRO = 0.6;
+// The video opens on its cover: the hook, set big, held for a moment while the voice begins, then it slides away
+// to the narration. Instagram takes its thumbnail from the first frame, so the grid shows the hook.
+const COVER_HOLD = 1.2, COVER_LEAVE = 0.22;
 const f = (seconds: number) => Math.round(seconds * FPS);
-export const reelFrames = (story: Story) => f(story.duration_ms / 1000 + CLIFF + SWIPE + HOLD + OUTRO);
-/** The moment, in milliseconds, in the middle of the closing cover: where the thumbnail is taken from. */
-export const coverAt = (story: Story) => Math.round((story.duration_ms / 1000 + CLIFF + SWIPE + HOLD + OUTRO / 2) * 1000);
+export const reelFrames = (story: Story) => f(story.duration_ms / 1000 + CLIFF + SWIPE + HOLD);
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 
 // The text block: bottom left, inside the side margins, its last row always on the same line.
@@ -202,7 +200,11 @@ export const Reel: React.FC<{ story: Story }> = ({ story }) => {
           <EndCard story={story} />
         </AbsoluteFill>
       ) : null}
-      {t >= endAt + SWIPE + HOLD ? <Cover story={story} /> : null}
+      {t < COVER_HOLD + COVER_LEAVE ? (
+        <AbsoluteFill style={{ transform: `translateY(${interpolate(t, [COVER_HOLD, COVER_HOLD + COVER_LEAVE], [0, -1920], { ...clamp, easing: Easing.in(Easing.cubic) })}px)` }}>
+          <Cover story={story} />
+        </AbsoluteFill>
+      ) : null}
     </AbsoluteFill>
   );
 };
