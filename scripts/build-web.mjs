@@ -197,5 +197,10 @@ if (LIVE) {
   const urls = ['/', ...topics.map((t) => `/topics/${t.slug}/`), ...stories.map((s) => `/s/${s.slug}/`)];
   writeFileSync(join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `<url><loc>${ORIGIN}${u}</loc></url>`).join('\n')}\n</urlset>\n`);
   writeFileSync(join(out, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${ORIGIN}/sitemap.xml\n`);
+  // Addresses the site used to have now lead to Listen.
+  for (const gone of ['listen', 'watch', 'preview']) {
+    mkdirSync(join(out, gone), { recursive: true });
+    writeFileSync(join(out, gone, 'index.html'), `<!doctype html><meta charset="utf-8"><title>Pliny</title><link rel="canonical" href="${ORIGIN}/"><meta http-equiv="refresh" content="0; url=/"><script>location.replace('/' + location.search)</script><a href="/">Pliny</a>\n`);
+  }
 }
 console.log(`Wrote the web app under "${BASE || '/'}": ${stories.length} stories, ${topics.length} topics.`);

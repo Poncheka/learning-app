@@ -21,8 +21,8 @@ const W = 1080, H = 1920, FPS = 30;
 const LEAD = 8 / FPS;
 const ICONS = kit as Record<string, { bg: string; inner: string }>;
 
-export type Move = { verb: string; trigger: string; text?: string; object?: string };
-export type Beat = { type: string; start_word: string; background: string; camera?: 'push' | 'follow' | 'reveal'; moves: Move[] };
+export type Move = { verb: string; trigger: string; text?: string; object?: string; /** Typed words with the same number make one headline. A higher number replaces the one before. */ set?: number };
+export type Beat = { type: string; start_word: string; background: string; camera?: 'push' | 'follow' | 'reveal'; layout?: 'pic_top' | 'type_top'; moves: Move[] };
 /** A beat with its words found in the narration: when it starts, when the next one takes over, when each move lands. Seconds of voice. */
 export type Timed = Beat & { t0: number; t1: number; at: number[]; len: number[] };
 
@@ -223,31 +223,30 @@ const Sign: React.FC<{ text: string; x: number; y: number; t: number; start: num
 };
 
 /** A stamp: it comes down from 140% to 100% with a small turn, outlined and hollow, and the camera takes the hit. */
-const Stamp: React.FC<{ text: string; x: number; y: number; t: number; at: number; size?: number; color: string; tilt?: number }> = ({ text, x, y, t, at, size = 150, color, tilt = -8 }) => {
+const Stamp: React.FC<{ text: string; x: number; y: number; t: number; at: number; size?: number; color: string; tilt?: number; solid?: string }> = ({ text, x, y, t, at, size = 150, color, tilt = -8, solid }) => {
   const lt = t - (at - LEAD);
   if (lt <= 0) return null;
   const p = eo(cl(lt / LEAD)), sc = 1.4 - 0.4 * p + kick(t, at, 0.05), w = advance(text, size) + size * 0.6, h = size * 1.3;
   return (
     <g transform={`translate(${x} ${y}) rotate(${tilt + 6 * (1 - p)}) scale(${sc})`} opacity={cl(lt * 10)}>
-      <rect x={-w / 2} y={-h / 2} width={w} height={h} fill="none" stroke={color} strokeWidth={14} />
+      <rect x={-w / 2} y={-h / 2} width={w} height={h} fill={solid ?? 'none'} stroke={color} strokeWidth={14} />
       <text x={0} y={size * 0.35} textAnchor="middle" fontFamily={GROTESK} fontWeight={700} fontSize={size} letterSpacing={-size * 0.02} fill={color}>{text}</text>
     </g>
   );
 };
 
-/** A toll gate: a road, a post, and a striped arm that drops across the road on a spring. */
-const Gate: React.FC<{ t: number; at: number; color: string; liftAt?: number }> = ({ t, at, color, liftAt }) => {
-  const lt = t - (at - LEAD), p = lt > 0 ? spring(lt / 0.45) : 0;
-  const lift = liftAt != null ? Math.min(spring((t - (liftAt - LEAD)) / 0.35), 1.1) : 0;
+/** A toll gate, drawn big: a post at the right and a striped arm that drops across the whole frame on a spring. */
+const Gate: React.FC<{ t: number; at: number; color: string }> = ({ t, at, color }) => {
+  const lt = t - (at - LEAD), p = lt > 0 ? spring(lt / 0.45) : 0, up = Math.min(p, 1);
   return (
     <g>
-      <line x1={-200} y1={1100} x2={1280} y2={1100} stroke={color} strokeWidth={10} />
+      <line x1={-200} y1={1500} x2={1280} y2={1500} stroke={color} strokeWidth={14} />
       {lt > 0 ? (
         <>
-          <rect x={836} y={1100 - 280 * Math.min(p, 1)} width={44} height={280 * Math.min(p, 1)} fill={color} />
-          <g transform={`translate(858 ${930 - (1 - Math.min(p, 1.2)) * 520}) rotate(${-70 * lift})`}>
-            <rect x={-700} y={-24} width={700} height={48} fill={RED} />
-            {[0, 1, 2, 3].map((i) => <rect key={i} x={-640 + i * 170} y={-24} width={70} height={48} fill={OFF} />)}
+          <rect x={880} y={1500 - 640 * up} width={70} height={640 * up} fill={color} />
+          <g transform={`translate(915 ${880 - (1 - Math.min(p, 1.2)) * 700})`}>
+            <rect x={-1100} y={-45} width={1100} height={90} fill={RED} stroke={INK} strokeWidth={8} />
+            {[0, 1, 2, 3, 4, 5].map((i) => <rect key={i} x={-1010 + i * 190} y={-41} width={90} height={82} fill={OFF} />)}
           </g>
         </>
       ) : null}
@@ -255,39 +254,166 @@ const Gate: React.FC<{ t: number; at: number; color: string; liftAt?: number }> 
   );
 };
 
-/** A coin falling into a box, with the hit it makes on landing. */
-const CoinBox: React.FC<{ t: number; at: number; x: number; color: string; ground: string }> = ({ t, at, x, color, ground }) => {
-  const lt = t - (at - LEAD);
-  const fall = lt > 0 ? cl(lt / LEAD) : 0, y = 940 - (1 - eo(fall)) * 560 + (lt > LEAD ? Math.min((lt - LEAD) * 700, 130) : 0);
+/** A coin on its way somewhere: it travels on an arc and is gone when it lands. */
+const Coin: React.FC<{ t: number; land: number; from: [number, number]; to: [number, number]; r?: number; rise?: number }> = ({ t, land, from, to, r = 75, rise = 260 }) => {
+  const u = prog(t, land - 0.4, 0.4);
+  if (u <= 0 || u >= 1) return null;
+  const x = from[0] + (to[0] - from[0]) * u, y = from[1] + (to[1] - from[1]) * u * u - rise * 4 * u * (1 - u) * (1 - u);
+  return <g transform={`translate(${x} ${y}) rotate(${u * 200})`}><circle r={r} fill={YEL} stroke={INK} strokeWidth={r * 0.2} /><circle r={r * 0.2} fill={RED} /></g>;
+};
+/** A coin at rest, popped into being. */
+const CoinAt: React.FC<{ x: number; y: number; p: number; r?: number }> = ({ x, y, p, r = 75 }) => (p <= 0 ? null : <g transform={`translate(${x} ${y}) scale(${Math.max(back(cl(p)), 0.001)})`}><circle r={r} fill={YEL} stroke={INK} strokeWidth={r * 0.2} /><circle r={r * 0.2} fill={RED} /></g>);
+
+/** A toll box, drawn big. It squashes and springs back each time a coin lands in it, and what it has taken stacks up on top. */
+const Box: React.FC<{ t: number; x: number; top: number; w?: number; h?: number; color: string; ground: string; hits: number[]; stack?: boolean }> = ({ t, x, top, w = 400, h = 260, color, ground, hits, stack }) => {
+  const squash = hits.reduce((s, at) => { const k = (t - at) / 0.22; return s + (k >= 0 && k < 3 ? 0.15 * Math.exp(-4 * k) * Math.cos(9 * k) : 0); }, 0);
+  const taken = hits.filter((at) => t >= at).slice(0, 7);
   return (
-    <g>
-      {lt > 0 && y < 1060 ? <g transform={`translate(${x} ${y})`}><circle r={50} fill={YEL} stroke={INK} strokeWidth={12} /><circle r={12} fill={RED} /></g> : null}
-      <rect x={x - 110} y={980 - kick(t, at, 14, 0.2)} width={220} height={120} fill={color} />
-      <rect x={x - 62} y={980 - kick(t, at, 14, 0.2)} width={124} height={14} fill={ground} />
+    <g transform={`translate(${x} ${top + h}) scale(${1 + squash * 0.6} ${1 - squash}) translate(${-x} ${-(top + h)})`}>
+      {stack ? taken.map((at, i) => { const p = Math.min(spring((t - at) / 0.3), 1.1); return <rect key={i} x={x + w / 2 - 150} y={top - 34 * (i + 1) * p} width={130} height={30} rx={15} fill={YEL} stroke={INK} strokeWidth={7} />; }) : null}
+      <rect x={x - w / 2} y={top} width={w} height={h} fill={color} />
+      <rect x={x - w * 0.26} y={top + 34} width={w * 0.52} height={20} rx={10} fill={ground} />
     </g>
   );
 };
 
 // ---------- beat types ----------
+// Everything a viewer has to read sits inside Instagram's safe area: x 70 to 940, y 220 to 1480. Backdrops may run
+// off the frame; nothing readable does. Two layouts, and nothing in between. Picture on top: the hero is centred near
+// y = 620 and the type block starts at y = 1100. Type on top: the type block starts at y = 480 and the scene fills
+// y = 600 to 1400. Hero type is 150 to 190 pixels. One caption line runs in a fixed band at the bottom of the safe
+// area. The hero fills at least 70% of the width, and nothing a viewer has to read is under 90 pixels tall.
 type BeatProps = { b: Timed; t: number; id: string };
+type Layout = 'pic_top' | 'type_top';
+const CX = 505, MAXW = 870, LEFT = 70;
+const TYPE_Y: Record<Layout, number> = { pic_top: 1100, type_top: 505 };
 const movesOf = (b: Timed, verb: string) => b.moves.map((m, i) => ({ ...m, at: b.at[i], len: b.len[i] })).filter((m) => m.verb === verb);
 const span = (b: Timed) => Math.min(b.t1, b.t0 + 12) - b.t0;
+const wideOf = (text: string, size: number) => advance(text, size) - size * 0.015 * text.length;
 
-/** Sets typed words on lines no wider than the frame's margins allow, at the largest hero size that fits. */
-function setLines(words: { text: string }[], max: number, from: number, floor: number, gap = 36): { size: number; rows: number[][] } {
-  for (let size = from; ; size -= 6) {
-    const rows: number[][] = [[]];
-    let used = 0;
-    words.forEach((w, i) => {
-      const wide = advance(w.text, size) - size * 0.015 * w.text.length;
-      if (rows[rows.length - 1].length && used + gap + wide > max) { rows.push([]); used = 0; }
-      used += (rows[rows.length - 1].length ? gap : 0) + wide;
-      rows[rows.length - 1].push(i);
-    });
-    const fits = words.every((w) => advance(w.text, size) <= max);
-    if ((fits && rows.length <= 2) || size <= floor) return { size, rows };
+/** Breaks words into rows no wider than the safe area at a size. */
+function rowsAt(words: { text: string }[], size: number, max: number, gap = 36): number[][] {
+  const rows: number[][] = [[]];
+  let used = 0;
+  words.forEach((w, i) => {
+    const ww = wideOf(w.text, size);
+    if (rows[rows.length - 1].length && used + gap + ww > max) { rows.push([]); used = 0; }
+    used += (rows[rows.length - 1].length ? gap : 0) + ww;
+    rows[rows.length - 1].push(i);
+  });
+  return rows;
+}
+/** Sets typed words at the largest hero size that fits: on one line if that can be done at 150 or more, otherwise on as few as allowed. */
+function setLines(words: { text: string }[], max = MAXW, from = 190, floor = 150, maxRows = 2): { size: number; rows: number[][] } {
+  for (let size = from; size >= floor; size -= 4) if (rowsAt(words, size, max).length === 1) return { size, rows: [words.map((_, i) => i)] };
+  for (let size = from; ; size -= 4) {
+    const rows = rowsAt(words, size, max);
+    if ((words.every((w) => advance(w.text, size) <= max) && rows.length <= maxRows) || size <= 96) return { size, rows };
   }
 }
+
+/** What every beat shares: its ground, its camera and the dot texture, then one optional back shape with a job, the scene, what is attached to it, and the headline. */
+const Stage: React.FC<{ id: string; ground: string; cam: Cam; t: number; shift?: [number, number]; back?: React.ReactNode; scene?: React.ReactNode; front?: React.ReactNode; type?: React.ReactNode }> = ({ id, ground, cam, t, shift = [0, 0], back, scene, front, type }) => {
+  const move = `translate(${shift[0]} ${shift[1]})`;
+  return (
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0, background: ground }}>
+      <g transform={layer(cam, 0.55)}><Dots id={`${id}-dots`} t={t} color={onto(ground)} alpha={0.1} drift={14} /></g>
+      <g transform={layer(cam, 0.7)}><g transform={move}>{back}</g></g>
+      <g transform={layer(cam, 0.85)}><g transform={move}>{scene}</g></g>
+      {/* What is attached to the scene moves with it. The headline takes only a little of the camera, so it never crosses the margin. */}
+      <g transform={layer(cam, 0.85)}><g transform={move}>{front}</g></g>
+      <g transform={layer(cam, 0.25)}>{type}</g>
+    </svg>
+  );
+};
+type M = Move & { at: number; len: number };
+const all = (b: Timed): M[] => b.moves.map((m, i) => ({ ...m, at: b.at[i], len: b.len[i] }));
+/** The camera for a beat: a push in, a pull back to reveal, or a pan that follows. Kicks land on the given moments. */
+function camOf(b: Timed, t: number, kicks: number[], amt = 0.018): Cam {
+  const u = prog(t, b.t0, span(b)), k = kicks.reduce((s, at) => s + kick(t, at, amt), 0);
+  if (b.camera === 'reveal') return { sc: 1.16 - 0.16 * eo(u) + k, x: 50 - 50 * eio(u), y: 30 - 30 * eo(u) };
+  if (b.camera === 'follow') return { sc: 1.04 + k, x: 40 - 80 * eio(u), y: Math.sin(t * 0.9) * 8 };
+  return { sc: 1 + 0.085 * eio(u) + k, x: Math.sin(t * 0.9) * 10, y: -24 * eio(u) };
+}
+/**
+ * The type block. A beat's typed words are set in the layout's place, each typed to the voice. Words can come in sets:
+ * when the next set's first word is due, the set before it leaves upward, so there is only ever one headline.
+ */
+function heroType(typed: M[], t: number, color: string, layout: Layout = 'pic_top', opts: { y0?: number; maxRows?: number; from?: number } = {}): React.ReactNode {
+  if (!typed.length) return null;
+  const sets: M[][] = [];
+  typed.forEach((m) => { const k = m.set ?? 0; (sets[k] = sets[k] ?? []).push(m); });
+  const live = sets.filter(Boolean);
+  return live.map((group, g) => {
+    const leaves = g + 1 < live.length ? live[g + 1][0].at - LEAD - 0.12 : Infinity, out = prog(t, leaves, 0.2);
+    if (out >= 1 || t < group[0].at - LEAD - 0.6) return null;
+    const set = setLines(group.map((m) => ({ text: m.text ?? '' })), MAXW, opts.from ?? 190, 150, opts.maxRows ?? 2), lineH = set.size * 0.99, y0 = opts.y0 ?? TYPE_Y[layout];
+    return (
+      <g key={g} transform={`translate(0 ${-140 * eo(out)})`} opacity={1 - out}>
+        {set.rows.map((row, r) => { let x = LEFT; return row.map((i) => { const m = group[i], w = typeWord(`${g}-${r}-${i}`, m.text ?? '', x, y0 + r * lineH, t, m.at, m.len, set.size, color); x = w.next + 36; return w.el; }); })}
+      </g>
+    );
+  });
+}
+/** Lines of water: the horizon a scene sits on. */
+const Water: React.FC<{ t: number; ys: number[]; color: string; alpha: number }> = ({ t, ys, color, alpha }) => (
+  <>{ys.map((yy, k) => {
+    const pts: string[] = [];
+    for (let x = -200; x <= 1300; x += 12) pts.push(`${x === -200 ? 'M' : 'L'}${x} ${yy + Math.sin(x / 70 + t * (2.2 + k * 0.4)) * 12}`);
+    return <path key={k} d={pts.join('')} fill="none" stroke={color} strokeOpacity={alpha} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />;
+  })}</>
+);
+/** The spotlight a single hero stands on. The one background shape with a job. */
+const Spot: React.FC<{ t: number; from: number; r?: number; y?: number; ground: string }> = ({ t, from, r = 300, y = 620, ground }) => (
+  <circle cx={CX} cy={y} r={r * eo(prog(t, from - 0.12, 0.45)) * (1 + 0.012 * Math.sin(t * 4))} fill={ground === OFF ? YEL : OFF} stroke={INK} strokeWidth={6} />
+);
+
+/**
+ * An hourglass, built from its parts: two caps, the glass, the sand above, the stream and the pile below. At rest it
+ * stands upright with sand running. A flip turns it over on a spring and the sand starts again from full.
+ */
+const Hourglass: React.FC<{ cx: number; cy: number; h?: number; t: number; start: number; flipAt?: number }> = ({ cx, cy, h = 440, t, start, flipAt }) => {
+  const lt = t - (start - LEAD);
+  if (lt <= 0) return null;
+  const s = lt < 0.35 ? back(cl(lt / 0.35)) : 1, hw = h * 0.3, hh = h / 2 - 34;
+  const flipping = flipAt != null && t >= flipAt - LEAD && t < flipAt + 0.3, flipped = flipAt != null && t >= flipAt + 0.3;
+  // Before a flip the sand has nearly run out. After it, the glass is full again and pouring.
+  const run = flipped ? cl(0.1 + (t - flipAt!) / 9, 0, 0.9) : flipAt != null ? 0.86 : cl(0.1 + lt / 9, 0, 0.9);
+  const rot = flipping ? 180 * Math.min(spring((t - (flipAt! - LEAD)) / 0.4), 1.08) : Math.sin(t * 1.6) * 1.5;
+  const wAt = (y: number) => 14 + (hw - 14) * (Math.abs(y) / hh);
+  const top = -hh + 16 + (hh - 40) * run, pile = 24 + (hh - 70) * run;
+  return (
+    <g transform={`translate(${cx} ${cy}) rotate(${rot}) scale(${s})`}>
+      <path d={`M${-hw} ${-hh}L${hw} ${-hh}L14 0L${hw} ${hh}L${-hw} ${hh}L-14 0Z`} fill={OFF} stroke={INK} strokeWidth={12} strokeLinejoin="round" />
+      <path d={`M${-wAt(top) + 10} ${top}L${wAt(top) - 10} ${top}L8 -8L-8 -8Z`} fill={YEL} stroke={INK} strokeWidth={5} strokeLinejoin="round" />
+      {!flipping ? <line x1={0} y1={-6} x2={0} y2={hh - 10} stroke={RED} strokeWidth={9} strokeDasharray="16 12" strokeDashoffset={-t * 90} /> : null}
+      <path d={`M${-hw * 0.72} ${hh - 8}L${hw * 0.72} ${hh - 8}L0 ${hh - 8 - pile}Z`} fill={YEL} stroke={INK} strokeWidth={5} strokeLinejoin="round" />
+      <rect x={-hw - 28} y={-hh - 34} width={hw * 2 + 56} height={34} fill={INK} />
+      <rect x={-hw - 28} y={hh} width={hw * 2 + 56} height={34} fill={INK} />
+      <rect x={-hw - 28} y={-hh - 34} width={hw * 2 + 56} height={10} fill={RED} />
+    </g>
+  );
+};
+
+/**
+ * Hook: the opening frame. It states the story's hook as one big sentence, typed to the voice, over a scene that
+ * builds under it. Only words the narrator says, or the title. It never opens on black.
+ */
+const Hook: React.FC<BeatProps> = ({ b, t, id }) => {
+  const ground = GROUNDS[b.background] ?? LIL, fg = onto(ground), ms = all(b);
+  const typed = ms.filter((m) => m.verb === 'type'), build = ms.find((m) => m.verb === 'build');
+  const cam = camOf(b, t, typed.map((m) => m.at), 0.01);
+  const words = typed.map((m) => ({ text: m.text ?? '' }));
+  let size = 150, rows = rowsAt(words, size, MAXW, 30);
+  while ((rows.length > 4 || !words.every((w) => advance(w.text, size) <= MAXW)) && size > 90) { size -= 4; rows = rowsAt(words, size, MAXW, 30); }
+  const Built = build ? BUILDS[build.object ?? ''] : undefined;
+  return (
+    <Stage id={id} ground={ground} cam={cam} t={t}
+      back={Built ? <Water t={t} ys={[1392]} color={OFF} alpha={0.6} /> : null}
+      scene={Built && build ? <g transform="translate(-35 160)"><Built p={prog(t, build.at - 0.2, 1.0)} ground={ground} color={fg} /></g> : null}
+      type={rows.map((row, r) => { let x = LEFT; return row.map((i) => { const m = typed[i], w = typeWord(`${r}-${i}`, m.text ?? '', x, 480 + r * size, t, m.at, m.len, size, fg); x = w.next + 30; return w.el; }); })} />
+  );
+};
 
 /**
  * Name reveal: a person is introduced. A spotlight opens, a chip names the role on its word, the hero icon springs in
@@ -299,75 +425,58 @@ const NameReveal: React.FC<BeatProps> = ({ b, t, id }) => {
   const chip = movesOf(b, 'pop_chip')[0], hero = movesOf(b, 'spring_in')[0], typed = movesOf(b, 'type');
   const support = movesOf(b, 'support')[0], hl = movesOf(b, 'highlight')[0];
   const a = prog(t, b.t0, span(b));
-  const cam: Cam = { sc: 1 + 0.085 * eio(a) + typed.reduce((s, m) => s + kick(t, m.at), 0), x: Math.sin(t * 0.9) * 10, y: -30 * eio(a) };
-  const sp = eo(prog(t, b.t0, 0.6)) * (1 + 0.04 * Math.sin(t * 5));
-  const set = setLines(typed.map((m) => ({ text: m.text ?? '' })), 940, 172, 120);
-  const lineH = set.size * 0.99, y0 = 1270;
+  const cam: Cam = { sc: 1 + 0.085 * eio(a) + typed.reduce((s, m) => s + kick(t, m.at), 0), x: Math.sin(t * 0.9) * 10, y: -24 * eio(a) };
+  const set = setLines(typed.map((m) => ({ text: m.text ?? '' })), MAXW, 172, 150);
+  const lineH = set.size * 0.99, y0 = 1060;
   const lastType = typed.length ? typed[typed.length - 1].at : b.t0;
-  const rule = eo(prog(t, lastType + 0.35, 0.4)), ruleY = y0 + lineH * (set.rows.length - 1) + 40;
-  const supY = ruleY + 130;
+  const rule = eo(prog(t, lastType + 0.35, 0.4)), ruleY = y0 + lineH * (set.rows.length - 1) + 34;
+  const supY = ruleY + 82, supSize = 56;
   const ny = support ? prog(t, support.at - LEAD, 0.3) : 0, sweep = hl ? eo(prog(t, hl.at - LEAD, 0.3)) : 0;
-  const supText = support?.text ?? '', hlX = 70 + (supText ? advance(supText + ' ', 64) : 0), hlW = advance(hl?.text ?? '', 64);
+  const supText = support?.text ?? '', hlX = LEFT + (supText ? advance(supText + ' ', supSize) : 0), hlW = advance(hl?.text ?? '', supSize);
+  // The chip names the role, then gets out of the way as the name starts.
+  const chipP = chip ? prog(t, chip.at - LEAD, 0.3) * (1 - prog(t, (typed[0]?.at ?? Infinity) - 0.1, 0.2)) : 0;
   return (
-    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0, background: ground }}>
-      <g transform={layer(cam, 0.3)}>
-        <circle cx={880 + Math.sin(t * 0.5) * 30} cy={340 + Math.sin(t * 0.35) * 20} r={360} fill={ground === OFF ? LIL : OFF} />
-        <circle cx={880 + Math.sin(t * 0.5) * 30} cy={340 + Math.sin(t * 0.35) * 20} r={260} fill="none" stroke={INK} strokeWidth={5} />
-      </g>
-      <g transform={layer(cam, 0.55)}><Dots id={`${id}-dots`} t={t} color={INK} alpha={0.1} drift={14} /></g>
-      <g transform={layer(cam, 0.85)}>
-        <circle cx={540} cy={690} r={340 * sp} fill={ground === OFF ? YEL : OFF} stroke={INK} strokeWidth={6} />
-        {chip ? <Chip text={chip.text ?? ''} x={540} y={290} p={prog(t, chip.at - LEAD, 0.3)} size={40} fill={INK} color={YEL} pill /> : null}
-        {hero ? <HeroIcon name={hero.object ?? ''} cx={540} cy={700} size={640} t={t} start={hero.at} /> : null}
-      </g>
-      <g transform={layer(cam, 1)}>
-        {set.rows.map((row, r) => { let x = 70; return row.map((i) => { const m = typed[i], w = typeWord(`${r}-${i}`, m.text ?? '', x, y0 + r * lineH, t, m.at, m.len, set.size, fg); x = w.next + 36; return w.el; }); })}
-        {rule > 0 ? <rect x={70} y={ruleY} width={900 * rule} height={18} fill={RED} /> : null}
-        {ny > 0 ? <text x={70} y={supY + (1 - eo(ny)) * 40} fontFamily={GROTESK} fontWeight={700} fontSize={64} fill={fg} fillOpacity={ny}>{supText}</text> : null}
+    <Stage id={id} ground={ground} cam={cam} t={t}
+      back={<Spot t={t} from={b.t0} y={600} r={290} ground={ground} />}
+      scene={hero ? <HeroIcon name={hero.object ?? ''} cx={CX} cy={608} size={540} t={t} start={hero.at} /> : null}
+      front={chip ? <Chip text={chip.text ?? ''} x={CX} y={300} p={chipP} size={46} fill={INK} color={YEL} pill /> : null}
+      type={<>
+        {set.rows.map((row, r) => { let x = LEFT; return row.map((i) => { const m = typed[i], w = typeWord(`${r}-${i}`, m.text ?? '', x, y0 + r * lineH, t, m.at, m.len, set.size, fg); x = w.next + 36; return w.el; }); })}
+        {rule > 0 ? <rect x={LEFT} y={ruleY} width={MAXW * rule} height={16} fill={RED} /> : null}
+        {ny > 0 ? <text x={LEFT} y={supY + (1 - eo(ny)) * 40} fontFamily={GROTESK} fontWeight={700} fontSize={supSize} fill={fg} fillOpacity={ny}>{supText}</text> : null}
         {sweep > 0 ? (
           <>
-            <rect x={hlX - 12} y={supY - 54} width={(hlW + 24) * sweep} height={78} fill={INK} />
-            <clipPath id={`${id}-hl`}><rect x={hlX - 12} y={supY - 70} width={(hlW + 24) * sweep} height={110} /></clipPath>
-            <text x={hlX} y={supY} clipPath={`url(#${id}-hl)`} fontFamily={GROTESK} fontWeight={700} fontSize={64} fill={YEL}>{hl?.text}</text>
+            <rect x={hlX - 10} y={supY - 48} width={(hlW + 20) * sweep} height={68} fill={INK} />
+            <clipPath id={`${id}-hl`}><rect x={hlX - 10} y={supY - 60} width={(hlW + 20) * sweep} height={96} /></clipPath>
+            <text x={hlX} y={supY} clipPath={`url(#${id}-hl)`} fontFamily={GROTESK} fontWeight={700} fontSize={supSize} fill={YEL}>{hl?.text}</text>
           </>
         ) : null}
-      </g>
-    </svg>
+      </>} />
   );
 };
 
 /**
- * Place and route: a location is described. The scene is built on its word, the water under it wakes when it is named,
- * a pin drops on each place name, and a dashed route draws from one to the next and keeps marching. The camera starts
- * tight and pulls back to reveal the scene as it builds.
+ * Place and route: a location is described. The scene is built on its word, edge to edge, the water under it wakes when
+ * it is named, a pin drops on each place name, and a dashed route draws from one to the next and keeps marching.
  */
 const PlaceRoute: React.FC<BeatProps> = ({ b, t, id }) => {
-  const ground = GROUNDS[b.background] ?? BLUE;
-  const chip = movesOf(b, 'pop_chip')[0], typed = movesOf(b, 'type'), build = movesOf(b, 'build')[0];
+  const ground = GROUNDS[b.background] ?? BLUE, ms = all(b);
+  const chip = movesOf(b, 'pop_chip')[0], typed = ms.filter((m) => m.verb === 'type'), build = movesOf(b, 'build')[0];
   const label = movesOf(b, 'label')[0], pins = movesOf(b, 'drop_pin');
-  const u = prog(t, b.t0, span(b));
-  const cam: Cam = { sc: 1.22 - 0.22 * eo(u) + pins.reduce((s, m) => s + kick(t, m.at, 0.012), 0), x: 70 - 70 * eio(u), y: 40 - 40 * eo(u) };
+  const cam = camOf(b, t, pins.map((m) => m.at), 0.012);
   const headAt = typed.length ? typed[0].at : b.t0;
-  const wake = label ? eo(prog(t, label.at - LEAD, 0.4)) : 1, ra = 0.35 + 0.65 * wake;
+  const wake = label ? eo(prog(t, label.at - LEAD, 0.4)) : 1;
   const Built = build ? BUILDS[build.object ?? ''] : undefined;
-  const xs = pins.length > 1 ? pins.map((_, i) => 210 + (660 * i) / (pins.length - 1)) : [540];
-  const set = setLines(typed.map((m) => ({ text: m.text ?? '' })), 940, 150, 110);
+  const xs = pins.length > 1 ? pins.map((_, i) => 230 + (620 * i) / (pins.length - 1)) : [540];
   return (
-    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0, background: ground }}>
-      <g transform={layer(cam, 0.3)}><circle cx={170 + Math.sin(t * 0.4) * 30} cy={420} r={300} fill={ground === LIL ? YEL : LIL} /></g>
-      <g transform={layer(cam, 0.5)}><Dots id={`${id}-dots`} t={t} color={OFF} alpha={0.08} drift={18} /></g>
-      <g transform={layer(cam, 0.9)}>
-        {[1240, 1310, 1380].map((yy, k) => {
-          const pts: string[] = [];
-          for (let x = -200; x <= 1300; x += 12) pts.push(`${x === -200 ? 'M' : 'L'}${x} ${yy + Math.sin(x / 70 + t * (2.2 + k * 0.4)) * 12}`);
-          return <path key={k} d={pts.join('')} fill="none" stroke={OFF} strokeOpacity={ra} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />;
-        })}
-        {label && wake > 0 ? <text x={540} y={1470 + (1 - wake) * 30} textAnchor="middle" fontFamily={GROTESK} fontWeight={500} fontSize={40} fill={OFF} fillOpacity={wake}>{label.text}</text> : null}
-        {Built && build ? <Built p={prog(t, build.at - LEAD, 1.1)} ground={ground} /> : build ? <HeroIcon name={build.object ?? ''} cx={540} cy={900} size={520} t={t} start={build.at} /> : null}
-      </g>
-      <g transform={layer(cam, 1)}>
-        {chip && t < headAt + 0.1 ? <Chip text={chip.text ?? ''} x={540} y={470} p={prog(t, chip.at - LEAD, 0.3) * (1 - prog(t, headAt - 0.15, 0.2))} size={44} fill={OFF} color={INK} /> : null}
-        {(() => { let x = 70; return typed.map((m, i) => { const w = typeWord(`h${i}`, m.text ?? '', x, 520, t, m.at - (typed.length - 1 - i) * 0.12, m.len, set.size, YEL); x = w.next + 36; return w.el; }); })()}
+    <Stage id={id} ground={ground} cam={cam} t={t} shift={[-35, -170]}
+      scene={<>
+        <Water t={t} ys={[1240, 1310, 1380]} color={OFF} alpha={0.35 + 0.65 * wake} />
+        {label && wake > 0 ? <text x={540} y={1480 + (1 - wake) * 30} textAnchor="middle" fontFamily={GROTESK} fontWeight={700} fontSize={48} letterSpacing={4} fill={OFF} fillOpacity={wake}>{label.text}</text> : null}
+        {Built && build ? <Built p={prog(t, build.at - LEAD, 1.1)} ground={ground} /> : null}
+      </>}
+      front={<>
+        {chip && t < headAt + 0.1 ? <Chip text={chip.text ?? ''} x={540} y={600} p={prog(t, chip.at - LEAD, 0.3) * (1 - prog(t, headAt - LEAD - 0.15, 0.2))} size={46} fill={OFF} color={INK} /> : null}
         {pins.slice(1).map((m, i) => {
           const from = pins[i], rp = eo(prog(t, from.at + 0.1, Math.max(0.2, m.at - from.at)));
           if (rp <= 0) return null;
@@ -376,228 +485,310 @@ const PlaceRoute: React.FC<BeatProps> = ({ b, t, id }) => {
           return <path key={i} d={pts.join('')} fill="none" stroke={YEL} strokeWidth={8} strokeDasharray="26 18" strokeDashoffset={t * 60} />;
         })}
         {pins.map((m, i) => <Pin key={i} t={t} x={xs[i]} y={1130} start={m.at} label={m.text ?? ''} />)}
-      </g>
-    </svg>
+      </>}
+      type={heroType(typed, t, YEL, 'type_top')} />
   );
 };
-
-/** What every beat shares: its ground, its camera, a far shape and the dot texture, then the scene and the foreground. */
-const Stage: React.FC<{ id: string; ground: string; cam: Cam; t: number; far?: [number, number, number]; scene?: React.ReactNode; front?: React.ReactNode; under?: React.ReactNode }> = ({ id, ground, cam, t, far = [880, 340, 360], scene, front, under }) => {
-  const fg = onto(ground), disc = ground === LIL ? BLUE : ground === OFF ? YEL : ground === INK ? '#25282B' : ground === YEL ? OFF : LIL;
-  return (
-    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0, background: ground }}>
-      {under}
-      <g transform={layer(cam, 0.3)}><circle cx={far[0] + Math.sin(t * 0.5) * 30} cy={far[1] + Math.sin(t * 0.35) * 20} r={far[2]} fill={disc} /></g>
-      <g transform={layer(cam, 0.55)}><Dots id={`${id}-dots`} t={t} color={fg} alpha={0.1} drift={14} /></g>
-      <g transform={layer(cam, 0.85)}>{scene}</g>
-      <g transform={layer(cam, 1)}>{front}</g>
-    </svg>
-  );
-};
-type M = Move & { at: number; len: number };
-const all = (b: Timed): M[] => b.moves.map((m, i) => ({ ...m, at: b.at[i], len: b.len[i] }));
-/** The camera for a beat: a push in, a pull back to reveal, or a pan that follows. Kicks land on the given moments. */
-function camOf(b: Timed, t: number, kicks: number[], amt = 0.018): Cam {
-  const u = prog(t, b.t0, span(b)), k = kicks.reduce((s, at) => s + kick(t, at, amt), 0);
-  if (b.camera === 'reveal') return { sc: 1.2 - 0.2 * eo(u) + k, x: 60 - 60 * eio(u), y: 40 - 40 * eo(u) };
-  if (b.camera === 'follow') return { sc: 1.04 + k, x: 50 - 100 * eio(u), y: Math.sin(t * 0.9) * 8 };
-  return { sc: 1 + 0.085 * eio(u) + k, x: Math.sin(t * 0.9) * 10, y: -30 * eio(u) };
-}
-/** Hero type in the lower third: the typed words of a beat, set on up to two lines, each typed to the voice. */
-function heroType(typed: M[], t: number, color: string, y0 = 1380, from = 172): React.ReactNode {
-  if (!typed.length) return null;
-  const set = setLines(typed.map((m) => ({ text: m.text ?? '' })), 880, from, 110), lineH = set.size * 0.99;
-  return set.rows.map((row, r) => { let x = 70; return row.map((i) => { const m = typed[i], w = typeWord(`${r}-${i}`, m.text ?? '', x, y0 + r * lineH, t, m.at, m.len, set.size, color); x = w.next + 36; return w.el; }); });
-}
 
 /**
- * Object: a thing is the hero and something is done to it on a word. It is built or springs in, then it is tagged,
- * a gate drops in front of it, a coin drops into a box, someone walks up, or it flips over and its sand runs.
+ * Object: a thing is the hero and something is done to it on a word. A toll gate drops across a road and a coin falls
+ * into its box. A bridge is built edge to edge and people cross it. An hourglass stands on a spotlight and is flipped.
  */
 const ObjectBeat: React.FC<BeatProps> = ({ b, t, id }) => {
-  const ground = GROUNDS[b.background] ?? INK, fg = onto(ground), ms = all(b);
+  const ground = GROUNDS[b.background] ?? BLUE, fg = onto(ground), ms = all(b);
   const by = (verb: string, object?: string) => ms.find((m) => m.verb === verb && (object == null || m.object === object));
-  const build = by('build'), hero = by('spring_in'), tag = by('tag'), gate = by('drop', 'gate'), coin = by('drop', 'coin'), walk = by('walk'), flip = by('flip'), chip = by('pop_chip');
+  const build = by('build'), hero = by('spring_in'), tag = by('tag'), gate = by('drop', 'gate'), coin = by('drop', 'coin'), walk = by('walk'), flip = by('flip');
   const typed = ms.filter((m) => m.verb === 'type');
+  const layout: Layout = b.layout ?? (gate ? 'type_top' : 'pic_top');
   const cam = camOf(b, t, [tag, gate, coin, flip, ...typed].filter(Boolean).map((m) => m!.at));
   const Built = build ? BUILDS[build.object ?? ''] : undefined;
-  const walked = walk ? eo(prog(t, walk.at - LEAD, 1.3)) : 0;
+  const typeColor = ground === BLUE || ground === INK ? YEL : fg;
+  // The toll gate: a road, a booth box at the left, the arm across. The coin is the focal point: it arcs in and sits in the slot.
+  const road = 1250, arm = gate ? spring((t - (gate.at - LEAD)) / 0.45) : 0, up = Math.min(arm, 1);
+  const landed = coin ? t >= coin.at : false, hit = coin ? kick(t, coin.at, 0.15, 0.22) : 0;
   return (
-    <Stage id={id} ground={ground} cam={cam} t={t} far={gate ? [200, 420, 300] : [880, 340, 360]}
-      scene={<>
-        {Built && build ? <g transform="translate(540 900) scale(0.72) translate(-540 -1040)"><Built p={prog(t, build.at - LEAD, 1.0)} ground={ground} color={fg} /></g> : null}
-        {hero ? <HeroIcon name={hero.object ?? ''} cx={540} cy={700} size={620} t={t} start={hero.at} flipAt={flip?.at} shadow={ground === RED ? INK : RED} /> : null}
-        {flip && t > flip.at ? [0, 1, 2, 3].map((i) => { const ph = ((t - flip.at) * 1.6 + i * 0.25) % 1; return <circle key={i} cx={540} cy={690 + ph * 150} r={9} fill={YEL} fillOpacity={1 - ph} />; }) : null}
-        {gate ? <Gate t={t} at={gate.at} color={fg} /> : null}
-        {coin ? <CoinBox t={t} at={coin.at} x={240} color={fg} ground={ground} /> : null}
-        {walk && t > walk.at - LEAD ? <Figure x={-90 + 640 * walked} y={1100} color={fg} step={walked * 6} /> : null}
+    <Stage id={id} ground={ground} cam={cam} t={t}
+      back={<>
+        {hero ? <Spot t={t} from={b.t0} ground={ground} /> : null}
+        {Built && build ? <Water t={t} ys={[900, 965]} color={ground === INK || ground === BLUE ? OFF : INK} alpha={0.6 * eo(prog(t, build.at, 0.5))} /> : null}
       </>}
-      front={<>
-        {chip ? <Chip text={chip.text ?? ''} x={540} y={290} p={prog(t, chip.at - LEAD, 0.3)} size={40} fill={fg} color={ground} pill /> : null}
-        {tag ? <Sign text={tag.text ?? ''} x={540} y={520} t={t} start={tag.at} shadow={ground === RED ? INK : RED} /> : null}
-        {heroType(typed, t, ground === BLUE || ground === INK ? YEL : fg)}
-      </>} />
+      scene={<>
+        {Built && build ? <g transform="translate(-35 -330)"><Built p={prog(t, build.at - 0.2, 0.9)} ground={ground} color={fg} /></g> : null}
+        {Built && walk ? [0, 1, 2, 3].map((i) => {
+          const since = t - (walk.at - LEAD) - i * 0.18;
+          if (since <= 0) return null;
+          const x = ((t - b.t0) * 210 + i * 330) % 1320 - 130;
+          return <g key={i} opacity={cl(since * 6)} stroke={ground} strokeWidth={10} paintOrder="stroke"><Figure x={x} y={704} color={fg} h={200} step={(t * 2 + i * 0.5)} /></g>;
+        }) : null}
+        {hero?.object === 'hourglass' ? <Hourglass cx={CX} cy={620} t={t} start={hero.at} flipAt={flip?.at} /> : hero ? <HeroIcon name={hero.object ?? ''} cx={CX} cy={628} size={560} t={t} start={hero.at} flipAt={flip?.at} shadow={ground === RED ? INK : RED} /> : null}
+        {gate ? (
+          <>
+            <rect x={-200} y={road} width={1480} height={150} fill={INK} />
+            <line x1={-200} y1={road + 75} x2={1280} y2={road + 75} stroke={OFF} strokeWidth={10} strokeDasharray="70 50" strokeDashoffset={-t * 20} />
+            {coin && t > coin.at - 0.4 ? (landed
+              ? <g transform={`translate(250 ${916 + Math.sin(t * 3) * 6})`}><circle r={108} fill={YEL} stroke={INK} strokeWidth={20} /><circle r={24} fill={RED} /></g>
+              : <Coin t={t} land={coin.at} from={[640, 520]} to={[250, 916]} r={108} rise={220} />) : null}
+            <g transform={`translate(250 ${road}) scale(${1 + hit * 0.6} ${1 - hit}) translate(-250 ${-road})`}>
+              <rect x={85} y={930} width={330} height={320} fill={OFF} stroke={INK} strokeWidth={10} />
+              <rect x={150} y={930} width={200} height={26} fill={INK} />
+            </g>
+            <rect x={880} y={road - 150 * up} width={64} height={150 * up} fill={OFF} stroke={INK} strokeWidth={8} />
+            <g transform={`translate(912 ${road - 110 - (1 - Math.min(arm, 1.2)) * 800})`}>
+              <rect x={-1150} y={-38} width={1150} height={76} fill={RED} stroke={INK} strokeWidth={8} />
+              {[0, 1, 2, 3, 4, 5].map((i) => <rect key={i} x={-1060 + i * 190} y={-34} width={90} height={68} fill={OFF} />)}
+            </g>
+          </>
+        ) : null}
+      </>}
+      front={tag ? <Sign text={tag.text ?? ''} x={735} y={350} t={t} start={tag.at} size={100} tilt={7} shadow={RED} /> : null}
+      type={heroType(typed, t, typeColor, layout)} />
   );
 };
 
-/** Verdict: type is the hero. A word or two is typed huge, then judged: a stamp comes down, or a sign goes up and is struck out. */
+/**
+ * People: a group is the hero. They walk in and stand, big. A sign can go up over them and be knocked down, a label
+ * can pop above them and leave, and a verdict can be stamped right across them, which they take like a hit.
+ */
+const People: React.FC<BeatProps> = ({ b, t, id }) => {
+  const ground = GROUNDS[b.background] ?? RED, fg = onto(ground), ms = all(b);
+  const tag = ms.find((m) => m.verb === 'tag'), knock = ms.find((m) => m.verb === 'knock'), chip = ms.find((m) => m.verb === 'pop_chip'), stamp = ms.find((m) => m.verb === 'stamp');
+  const typed = ms.filter((m) => m.verb === 'type');
+  const big = typed.length === 0, G = big ? 1130 : 870, hs = big ? [540, 620, 540] : [350, 400, 350], gapX = big ? 285 : 250;
+  const cam = camOf(b, t, [tag, knock, stamp, ...typed].filter(Boolean).map((m) => m!.at), 0.02);
+  const came = eo(prog(t, b.t0 - 0.2, 0.55)), hitX = stamp ? kick(t, stamp.at, 16, 0.2) : 0, duck = stamp ? Math.max(0, kick(t, stamp.at, 0.08, 0.25)) : 0;
+  const fall = knock ? eo(prog(t, knock.at - LEAD, 0.45)) : 0, signY = G - hs[1] - 84;
+  const gone = stamp ? prog(t, stamp.at - LEAD - 0.2, 0.2) : 0;
+  return (
+    <Stage id={id} ground={ground} cam={cam} t={t}
+      scene={<>
+        <line x1={-200} y1={G + 8} x2={1280} y2={G + 8} stroke={fg} strokeWidth={14} />
+        <g transform={`translate(${-900 * (1 - came) + hitX} 0) translate(0 ${G}) scale(1 ${1 - duck}) translate(0 ${-G})`}>
+          {[0, 2, 1].map((i) => <Figure key={i} x={CX + (i - 1) * gapX} y={G} color={fg} h={hs[i]} step={(1 - came) * 5 + i * 0.4} />)}
+        </g>
+      </>}
+      front={<>
+        {tag && fall < 1 ? <g transform={`translate(0 ${700 * fall}) rotate(${75 * fall} ${CX} ${signY})`} opacity={1 - fall * fall}><Sign text={tag.text ?? ''} x={CX} y={signY} t={t} start={tag.at} size={big ? 120 : 92} tilt={-6} shadow={INK} /></g> : null}
+        {chip ? <Chip text={chip.text ?? ''} x={CX} y={signY} p={prog(t, chip.at - LEAD, 0.3) * (1 - gone)} size={big ? 72 : 48} fill={OFF} color={INK} /> : null}
+        {stamp ? <Stamp text={stamp.text ?? ''} x={CX} y={G - hs[1] * 0.42} t={t} at={stamp.at} color={ground === RED || ground === BLUE || ground === INK ? YEL : RED} size={big ? 210 : 170} tilt={-9} solid={ground} /> : null}
+      </>}
+      type={heroType(typed, t, fg, 'pic_top')} />
+  );
+};
+
+/**
+ * Versus: two sides on one line. One side is there from the first frame. The other slams in on its word and shoves
+ * them back. Each side's label sits under it, and the headline says what happened.
+ */
+const Versus: React.FC<BeatProps> = ({ b, t, id }) => {
+  const ground = GROUNDS[b.background] ?? BLUE, fg = onto(ground), ms = all(b);
+  const sides = ms.filter((m) => m.verb === 'slam'), push = ms.find((m) => m.verb === 'push'), chip = ms.find((m) => m.verb === 'pop_chip'), typed = ms.filter((m) => m.verb === 'type');
+  const [L, R] = sides, G = 815;
+  const pushed = push ? Math.min(spring((t - (push.at - LEAD)) / 0.4), 1.15) : 0;
+  const cam = camOf(b, t, [R, push].filter(Boolean).map((m) => m!.at), 0.026);
+  const rIn = R ? Math.min(spring((t - (R.at - LEAD)) / 0.35), 1.12) : 0;
+  return (
+    <Stage id={id} ground={ground} cam={cam} t={t}
+      scene={<>
+        <line x1={-200} y1={G + 8} x2={1280} y2={G + 8} stroke={fg} strokeWidth={14} />
+        {L ? (
+          <g transform={`translate(${-10 * pushed} 0) rotate(${-6 * Math.min(pushed, 1)} 290 ${G})`}>
+            <Figure x={200} y={G} color={fg} h={380} />
+            <Figure x={390} y={G} color={fg} h={330} />
+          </g>
+        ) : null}
+        {R ? <g transform={`translate(${(1 - rIn) * 800 - 40 * pushed} 0)`}><HeroIcon name={R.object ?? ''} cx={735} cy={560} size={460} t={t} start={R.at - 1} shadow={INK} /></g> : null}
+      </>}
+      front={<>
+        {R?.text ? <Chip text={R.text} x={735} y={G + 62} p={prog(t, R.at, 0.3)} size={46} fill={INK} color={YEL} pill /> : null}
+        {chip ? <Chip text={chip.text ?? ''} x={305} y={G + 62} p={prog(t, chip.at - LEAD, 0.3)} size={44} fill={OFF} color={INK} pill /> : null}
+      </>}
+      type={heroType(typed, t, ground === BLUE || ground === INK ? YEL : fg, 'pic_top')} />
+  );
+};
+
+/** Verdict: a thing is judged. A sign goes up, huge, as the hero. A stamp slams down under it as the type block, and the sign can be struck out. */
 const Verdict: React.FC<BeatProps> = ({ b, t, id }) => {
   const ground = GROUNDS[b.background] ?? RED, fg = onto(ground), ms = all(b);
-  const chip = ms.find((m) => m.verb === 'pop_chip'), typed = ms.filter((m) => m.verb === 'type');
+  const typed = ms.filter((m) => m.verb === 'type');
   const stamp = ms.find((m) => m.verb === 'stamp'), sign = ms.find((m) => m.verb === 'sign'), strike = ms.find((m) => m.verb === 'strike');
   const cam = camOf(b, t, [...typed, stamp, strike].filter(Boolean).map((m) => m!.at));
   const accent = ground === RED || ground === YEL ? INK : RED;
-  const y0 = 720;
   return (
-    <Stage id={id} ground={ground} cam={cam} t={t} far={[900, 1500, 420]}
-      front={<>
-        {chip ? <Chip text={chip.text ?? ''} x={70 + (advance(chip.text ?? '', 44) + 60) / 2} y={520} p={prog(t, chip.at - LEAD, 0.3)} size={44} fill={fg} color={ground} /> : null}
-        {heroType(typed, t, fg, y0, 190)}
-        {typed.length ? <rect x={70} y={y0 + 40} width={900 * eo(prog(t, typed[typed.length - 1].at + 0.3, 0.35))} height={18} fill={accent} /> : null}
-        {stamp ? <Stamp text={stamp.text ?? ''} x={540} y={sign ? 1040 : 1120} t={t} at={stamp.at} color={accent} size={140} /> : null}
-        {sign ? <Sign text={sign.text ?? ''} x={540} y={1400} t={t} start={sign.at} size={170} tilt={5} shadow={accent} strikeAt={strike?.at} /> : null}
-      </>} />
+    <Stage id={id} ground={ground} cam={cam} t={t}
+      scene={sign ? <Sign text={sign.text ?? ''} x={CX} y={620} t={t} start={sign.at} size={250} tilt={-5} shadow={accent} strikeAt={strike?.at} /> : null}
+      front={stamp ? <Stamp text={stamp.text ?? ''} x={CX} y={1190} t={t} at={stamp.at} color={accent} size={150} tilt={-5} /> : null}
+      type={heroType(typed, t, fg, 'pic_top')} />
   );
 };
 
-/** Versus: two sides. One is there, the other slams in on its word and then pushes the line between them across. A stamp can settle it. */
-const Versus: React.FC<BeatProps> = ({ b, t, id }) => {
-  const ms = all(b), sides = ms.filter((m) => m.verb === 'slam'), push = ms.find((m) => m.verb === 'push');
-  const chips = ms.filter((m) => m.verb === 'pop_chip'), stamp = ms.find((m) => m.verb === 'stamp');
-  const [L, R] = sides, gl = INK, gr = GROUNDS[b.background] ?? BLUE;
-  const pushed = push ? Math.min(spring((t - (push.at - LEAD)) / 0.4), 1.15) : 0, seam = 540 - 110 * pushed;
-  const cam = camOf(b, t, [R, push, stamp].filter(Boolean).map((m) => m!.at));
-  const rIn = R ? Math.min(spring((t - (R.at - LEAD)) / 0.35), 1.12) : 0;
-  return (
-    <Stage id={id} ground={gr} cam={cam} t={t} far={[900, 1560, 380]}
-      under={<rect x={-200} y={0} width={seam + 200} height={H} fill={gl} />}
-      scene={<>
-        {L ? <g transform={`translate(${-36 * pushed} 0) translate(250 700) scale(${1 - 0.16 * Math.min(pushed, 1)} 1) translate(-250 -700)`}><HeroIcon name={L.object ?? ''} cx={250} cy={700} size={330} t={t} start={b.t0 - 0.2} /></g> : null}
-        {R ? <g transform={`translate(${(1 - rIn) * 700 - 80 * pushed} 0)`}><HeroIcon name={R.object ?? ''} cx={790} cy={700} size={440} t={t} start={R.at - 1} /></g> : null}
-      </>}
-      front={<>
-        {L?.text ? <Chip text={L.text} x={Math.max(70 + (advance(L.text, 40) + 68) / 2, seam / 2 - 10)} y={1000} p={prog(t, b.t0, 0.3)} size={40} fill={OFF} color={INK} pill /> : null}
-        {R?.text ? <Chip text={R.text} x={seam + (W - seam) / 2} y={1000} p={prog(t, R.at, 0.3)} size={40} fill={INK} color={YEL} pill /> : null}
-        {/* One chip at a time: each new one replaces the last. */}
-        {chips.filter((c, i) => t >= c.at - LEAD && (i + 1 >= chips.length || t < chips[i + 1].at - LEAD)).map((c) => <Chip key={c.text} text={c.text ?? ''} x={540} y={1260} p={prog(t, c.at - LEAD, 0.3)} size={(c.text ?? '').length > 14 ? 50 : 84} fill={OFF} color={INK} />)}
-        {stamp ? <Stamp text={stamp.text ?? ''} x={540} y={1470} t={t} at={stamp.at} color={YEL} size={200} /> : null}
-      </>} />
-  );
-};
-
-/** Count: something adds up. People cross on a word, and from another word each one who crosses leaves a coin on a growing pile. No number is shown unless the script says one. */
+/**
+ * Count: something adds up. One person arrives with a coin over their head and it goes onto a pile in the middle.
+ * Then people cross, well apart, each carrying a coin that joins the pile as they pass. The headline changes as the
+ * voice moves on. No number is shown unless the script says one.
+ */
 const Count: React.FC<BeatProps> = ({ b, t, id }) => {
   const ground = GROUNDS[b.background] ?? LIL, fg = onto(ground), ms = all(b);
-  const chip = ms.find((m) => m.verb === 'pop_chip'), walk = ms.find((m) => m.verb === 'walk'), add = ms.find((m) => m.verb === 'add');
-  const typed = ms.filter((m) => m.verb === 'type');
-  const every = 0.4, speed = 500;
-  // Each walker's crossing of the middle is a moment: a coin pops there, and the pile has one more.
-  const walkers = walk ? Array.from({ length: 14 }, (_, i) => walk.at - LEAD + i * every).filter((s) => t > s) : [];
-  const crossings = walkers.map((s) => s + (540 + 90) / speed).filter((c) => add && c >= add.at - 0.25);
-  const paid = crossings.filter((c) => t >= c);
-  const cam = camOf(b, t, [...typed.map((m) => m.at), ...paid.slice(-1)], 0.012);
+  const show = ms.find((m) => m.verb === 'show'), think = ms.find((m) => m.verb === 'think'), drop = ms.find((m) => m.verb === 'drop');
+  const walk = ms.find((m) => m.verb === 'walk'), add = ms.find((m) => m.verb === 'add'), typed = ms.filter((m) => m.verb === 'type');
+  const road = 1330, speed = 440, every = 0.75, toss = 200, hF = 400, over = road - hF - 92;
+  const starts = walk ? Array.from({ length: 6 }, (_, i) => walk.at - LEAD + i * every) : [];
+  const lands = starts.map((s) => s + (toss + 160) / speed + 0.4);
+  const hits = [...(drop ? [drop.at] : []), ...lands.filter(() => Boolean(add))];
+  const taken = hits.filter((h) => t >= h);
+  const cam = camOf(b, t, [...typed.map((m) => m.at), ...taken.slice(-1)], 0.012);
+  // The first person walks in and stops, then walks on when the crowd starts.
+  const stopX = 230, came = show ? eo(prog(t, b.t0 - 0.1, show.at - b.t0 + 0.3)) : 0, onward = walk ? Math.max(0, t - (walk.at - LEAD)) * speed : 0;
+  const firstX = -200 + (stopX + 200) * came + onward;
   return (
-    <Stage id={id} ground={ground} cam={cam} t={t} far={[180, 430, 300]}
+    <Stage id={id} ground={ground} cam={cam} t={t}
       scene={<>
-        <line x1={-200} y1={900} x2={1280} y2={900} stroke={fg} strokeWidth={12} />
-        {walkers.map((s, i) => { const x = -90 + (t - s) * speed; return x < 1250 ? <Figure key={i} x={x} y={894} color={fg} h={170} step={(t - s) * 3.2} /> : null; })}
-        {crossings.map((c, i) => {
-          const lt = t - c;
-          if (lt < 0) return null;
-          // The coin pops above the walker, hangs a moment, then flies to its place on the pile.
-          const fly = eo(prog(lt, 0.3, 0.35)), col = i % 4, row = Math.floor(i / 4), px = 700 + col * 84, py = 1180 - row * 60;
-          const x = 540 + (px - 540) * fly, y = 640 - Math.min(spring(lt / 0.3), 1.1) * 40 + (py - 600) * fly;
-          return <g key={`c${i}`} transform={`translate(${x} ${y})`}><circle r={40} fill={YEL} stroke={INK} strokeWidth={10} /><circle r={10} fill={RED} /></g>;
+        <line x1={-200} y1={road + 8} x2={1280} y2={road + 8} stroke={fg} strokeWidth={14} />
+        {show && firstX < 1260 ? <Figure x={firstX} y={road} color={fg} h={hF} step={came * 4 + onward / 200} /> : null}
+        {think && (!drop || t < drop.at - 0.4) ? <CoinAt x={stopX} y={over} p={prog(t, think.at - LEAD, 0.3)} r={70} /> : null}
+        {drop ? <Coin t={t} land={drop.at} from={[stopX, over]} to={[CX, road - 40]} r={70} rise={150} /> : null}
+        {starts.map((s, i) => {
+          const x = -160 + (t - s) * speed;
+          if (t < s || x > 1260) return null;
+          return <g key={i}><Figure x={x} y={road} color={fg} h={hF - 10} step={(t - s) * 2} />{x < toss ? <g transform={`translate(${x} ${over + Math.abs(Math.sin((t - s) * 2 * Math.PI)) * -8})`}><circle r={70} fill={YEL} stroke={INK} strokeWidth={14} /><circle r={14} fill={RED} /></g> : null}</g>;
         })}
+        {lands.map((c, i) => <Coin key={`c${i}`} t={t} land={c} from={[toss, over]} to={[CX, road - 40 - Math.floor(taken.length / 3) * 44]} r={70} rise={150} />)}
+        {taken.map((at, i) => { const p = Math.min(spring((t - at) / 0.3), 1.1), col = i % 3, row = Math.floor(i / 3); return <rect key={`p${i}`} x={CX - 264 + col * 178} y={road - 2 - 46 * (row + 1) * p} width={172} height={42} rx={21} fill={YEL} stroke={INK} strokeWidth={9} />; })}
       </>}
-      front={<>
-        {chip ? <Chip text={chip.text ?? ''} x={540} y={290} p={prog(t, chip.at - LEAD, 0.3)} size={40} fill={fg} color={ground} pill /> : null}
-        {heroType(typed, t, fg, 1440)}
-      </>} />
+      type={heroType(typed, t, fg, 'type_top')} />
   );
 };
 
-/** Unknown: something the account does not say. A row of people stands there, and on each word one of them turns into a question mark. */
+/** Unknown: something the account does not say. A row of people stands there, big, and on each word one of them turns into a question mark. */
 const Unknown: React.FC<BeatProps> = ({ b, t, id }) => {
   const ground = GROUNDS[b.background] ?? INK, fg = onto(ground), ms = all(b);
-  const show = ms.find((m) => m.verb === 'show'), turns = ms.filter((m) => m.verb === 'turn'), typed = ms.filter((m) => m.verb === 'type'), chip = ms.find((m) => m.verb === 'pop_chip');
-  const n = Math.max(3, turns.length), xs = Array.from({ length: n }, (_, i) => 540 + (i - (n - 1) / 2) * (580 / (n - 1)));
+  const turns = ms.filter((m) => m.verb === 'turn'), typed = ms.filter((m) => m.verb === 'type');
+  const n = Math.max(3, turns.length), xs = Array.from({ length: n }, (_, i) => CX + (i - (n - 1) / 2) * (560 / (n - 1))), G = 870;
   const cam = camOf(b, t, turns.map((m) => m.at));
   return (
-    <Stage id={id} ground={ground} cam={cam} t={t} far={[860, 380, 340]}
+    <Stage id={id} ground={ground} cam={cam} t={t}
       scene={<>
+        <line x1={-200} y1={G + 8} x2={1280} y2={G + 8} stroke={fg} strokeWidth={14} />
         {xs.map((x, i) => {
-          const inAt = (show?.at ?? b.t0) - LEAD + i * 0.07, p = spring((t - inAt) / 0.35);
+          const inAt = b.t0 - 0.2 + i * 0.07, p = spring((t - inAt) / 0.35);
           if (t < inAt) return null;
           const turn = turns[i], f = turn ? prog(t, turn.at - LEAD, LEAD + 0.12) : 0, sx = Math.abs(Math.cos(f * Math.PI));
           return (
-            <g key={i} transform={`translate(${x} ${860 + (1 - Math.min(p, 1.1)) * 120}) scale(${Math.max(sx, 0.02)} 1)`}>
-              {f < 0.5 ? <Figure x={0} y={0} color={fg} h={280} /> : <text x={0} y={-30} textAnchor="middle" fontFamily={GROTESK} fontWeight={700} fontSize={300 * (1 + kick(t, turn!.at, 0.12))} fill={YEL}>?</text>}
+            <g key={i} transform={`translate(${x} ${G + (1 - Math.min(p, 1.1)) * 160}) scale(${Math.max(sx, 0.02)} 1)`}>
+              {f < 0.5 ? <Figure x={0} y={0} color={fg} h={410} /> : <text x={0} y={-36} textAnchor="middle" fontFamily={GROTESK} fontWeight={700} fontSize={440 * (1 + kick(t, turn!.at, 0.12))} fill={YEL}>?</text>}
             </g>
           );
         })}
-        <line x1={120} y1={866} x2={960} y2={866} stroke={fg} strokeWidth={10} strokeOpacity={0.4} />
       </>}
-      front={<>
-        {chip ? <Chip text={chip.text ?? ''} x={540} y={290} p={prog(t, chip.at - LEAD, 0.3)} size={40} fill={fg} color={ground} pill /> : null}
-        {heroType(typed, t, fg, 1380)}
-      </>} />
+      type={heroType(typed, t, fg, 'pic_top')} />
   );
 };
 
-/** Question: the cliffhanger. Things from earlier beats fly in one by one, then the question mark slams down where they met and they are gone into it. */
+/** Question: the cliffhanger. Things from earlier beats fly in on arcs, then the question mark slams down where they met and they are gone into it. */
 const Question: React.FC<BeatProps> = ({ b, t, id }) => {
   const ground = GROUNDS[b.background] ?? RED, fg = onto(ground), ms = all(b);
-  const flies = ms.filter((m) => m.verb === 'fly'), slam = ms.find((m) => m.verb === 'slam'), typed = ms.filter((m) => m.verb === 'type'), chip = ms.find((m) => m.verb === 'pop_chip');
-  const spots = [[540, 930], [430, 560], [660, 600], [540, 420]], from = [[0, 1400], [-900, -300], [900, -300], [0, -900]];
-  const cam = camOf(b, t, [slam, ...typed].filter(Boolean).map((m) => m!.at));
+  const flies = ms.filter((m) => m.verb === 'fly'), slam = ms.find((m) => m.verb === 'slam'), typed = ms.filter((m) => m.verb === 'type');
+  const cy = 560, spots = [[270, 430], [740, 420], [505, 770], [505, 330]], from = [[-700, 500], [800, -400], [0, 1300], [0, -900]];
+  const cam = camOf(b, t, [slam, ...typed].filter(Boolean).map((m) => m!.at), 0.03);
   const down = slam ? eo(cl((t - (slam.at - LEAD)) / LEAD)) : 0, gone = slam ? prog(t, slam.at - LEAD, LEAD) : 0;
   return (
-    <Stage id={id} ground={ground} cam={cam} t={t} far={[540, 700, 430]}
+    <Stage id={id} ground={ground} cam={cam} t={t}
+      back={<Spot t={t} from={b.t0} r={250} y={cy} ground={ground} />}
       scene={<>
         {flies.map((m, i) => {
           const lt = t - (m.at - LEAD), icon = ICONS[m.object ?? ''];
           if (lt <= 0 || !icon || gone >= 1) return null;
-          const p = Math.min(spring(lt / 0.4), 1.12), [x, y] = spots[i % 4], [fx, fy] = from[i % 4], sz = 250 * (1 - gone);
-          return <g key={i} transform={`translate(${x + fx * (1 - p)} ${y + fy * (1 - p)}) rotate(${(1 - p) * 60 + Math.sin(t * 2 + i) * 3}) scale(${sz / 200}) translate(-100 -100)`} dangerouslySetInnerHTML={{ __html: icon.inner }} />;
+          const p = Math.min(spring(lt / 0.4), 1.12), [x, y] = spots[i % 4], [fx, fy] = from[i % 4], sz = 300 * (1 - gone), arc = Math.sin(Math.min(p, 1) * Math.PI) * 160;
+          return <g key={i} transform={`translate(${x + fx * (1 - p)} ${y + fy * (1 - p) - arc}) rotate(${(1 - p) * 60 + Math.sin(t * 2 + i) * 3}) scale(${sz / 200}) translate(-100 -100)`} dangerouslySetInnerHTML={{ __html: icon.inner }} />;
         })}
+        {/* The mark itself is the typeface's own, so it is always well formed. */}
         {slam && t > slam.at - LEAD ? (
-          <g transform={`translate(540 700) rotate(${-10 * (1 - down)}) scale(${(1.4 - 0.4 * down + kick(t, slam.at, 0.06)) * 3.9}) translate(-100 -100)`}>
-            <g transform="translate(4 5)" filter="url(#flat-shadow-ink)" dangerouslySetInnerHTML={{ __html: ICONS.question?.inner ?? '' }} />
-            <g dangerouslySetInnerHTML={{ __html: ICONS.question?.inner ?? '' }} />
+          <g transform={`translate(${CX} ${cy}) rotate(${-10 * (1 - down) + Math.sin(t * 1.8) * 1.5}) scale(${1.4 - 0.4 * down + kick(t, slam.at, 0.06)})`}>
+            <text x={8} y={176} textAnchor="middle" fontFamily={GROTESK} fontWeight={700} fontSize={480} fill={RED}>?</text>
+            <text x={0} y={168} textAnchor="middle" fontFamily={GROTESK} fontWeight={700} fontSize={480} fill={INK}>?</text>
           </g>
         ) : null}
       </>}
-      front={<>
-        {chip && (!slam || t < slam.at) ? <Chip text={chip.text ?? ''} x={540} y={1240} p={prog(t, chip.at - LEAD, 0.3)} size={46} fill={fg} color={ground} /> : null}
-        {heroType(typed, t, fg, 1400, 150)}
-      </>} />
+      type={heroType(typed, t, fg, 'pic_top', { y0: 960, maxRows: 3 })} />
   );
 };
 
 /** The beat types, each built by hand to the reference's standard. The director may only ask for these. */
 export const BEAT_TYPES: Record<string, { el: React.FC<BeatProps>; verbs: string[] }> = {
+  hook: { el: Hook, verbs: ['build', 'type'] },
   name_reveal: { el: NameReveal, verbs: ['pop_chip', 'spring_in', 'type', 'support', 'highlight'] },
   place_route: { el: PlaceRoute, verbs: ['pop_chip', 'type', 'build', 'label', 'drop_pin'] },
-  object: { el: ObjectBeat, verbs: ['pop_chip', 'build', 'spring_in', 'tag', 'drop', 'walk', 'flip', 'type'] },
-  verdict: { el: Verdict, verbs: ['pop_chip', 'type', 'stamp', 'sign', 'strike'] },
-  versus: { el: Versus, verbs: ['slam', 'push', 'pop_chip', 'stamp'] },
-  count: { el: Count, verbs: ['pop_chip', 'walk', 'add', 'type'] },
-  unknown: { el: Unknown, verbs: ['pop_chip', 'show', 'turn', 'type'] },
-  question: { el: Question, verbs: ['pop_chip', 'fly', 'slam', 'type'] },
+  object: { el: ObjectBeat, verbs: ['build', 'spring_in', 'tag', 'drop', 'walk', 'flip', 'type'] },
+  people: { el: People, verbs: ['show', 'tag', 'knock', 'pop_chip', 'stamp', 'type'] },
+  verdict: { el: Verdict, verbs: ['type', 'stamp', 'sign', 'strike'] },
+  versus: { el: Versus, verbs: ['slam', 'push', 'pop_chip', 'type'] },
+  count: { el: Count, verbs: ['show', 'think', 'drop', 'walk', 'add', 'type'] },
+  unknown: { el: Unknown, verbs: ['show', 'turn', 'type'] },
+  question: { el: Question, verbs: ['fly', 'slam', 'type'] },
 };
 
-/** The wordmark and the progress bar. They sit outside the camera and never move. */
-const Hud: React.FC<{ color: string; progress: number }> = ({ color, progress }) => (
-  <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
-    <text x={70} y={150} fontFamily={GROTESK} fontWeight={700} fontSize={50} fill={color}>pliny.</text>
-    <rect x={70} y={1790} width={940} height={8} fill={color} fillOpacity={0.25} />
-    <rect x={70} y={1790} width={9.4 * progress} height={8} fill={color} />
-  </svg>
-);
+/**
+ * How the narration is cut into caption lines. A line never runs past the end of a sentence. Each sentence is split
+ * into even lines of three to six words, and a break moves by a word to land on a pause when one is that close.
+ */
+function phrasesOf(words: Word[], size: number): Word[][] {
+  const fits = (ws: Word[]) => advance(ws.map((w) => w.text).join(' '), size) <= MAXW - 40;
+  const sentences: Word[][] = [[]];
+  words.forEach((w, i) => { sentences[sentences.length - 1].push(w); if (/[.?!]["\u201d]?$/.test(w.text) && i + 1 < words.length) sentences.push([]); });
+  const out: Word[][] = [];
+  for (const sentence of sentences) {
+    const n = sentence.length;
+    for (let rows = Math.max(1, Math.ceil(n / 6)); ; rows++) {
+      const base = Math.floor(n / rows), extra = n % rows, cuts: number[] = [];
+      let at = 0;
+      for (let r = 0; r < rows - 1; r++) { at += base + (r < extra ? 1 : 0); cuts.push(at); }
+      // A break one word from a pause moves onto it, as long as no line drops under three words.
+      const pauseAfter = (i: number) => i > 0 && i < n && (/[,;:]$/.test(sentence[i - 1].text) || sentence[i].start - sentence[i - 1].end > 280);
+      for (let c = 0; c < cuts.length; c++) for (const d of [-1, 1]) {
+        const moved = cuts[c] + d, lo = c ? cuts[c - 1] : 0, hi = c + 1 < cuts.length ? cuts[c + 1] : n;
+        if (!pauseAfter(cuts[c]) && pauseAfter(moved) && moved - lo >= 3 && hi - moved >= 3 && hi - moved <= 6 && moved - lo <= 6) { cuts[c] = moved; break; }
+      }
+      const cut = [0, ...cuts, n].slice(0, -1).map((from, r) => sentence.slice(from, [...cuts, n][r]));
+      if (cut.every(fits) || base <= 1) { out.push(...cut.filter((r) => r.length)); break; }
+    }
+  }
+  return out;
+}
+let captionFor: Word[] | null = null, captionRows: Word[][] = [];
+
+/**
+ * What sits outside the camera and never moves: the progress bar at the top, just under Instagram's header, the
+ * wordmark, and one caption line for people watching without sound. The caption shows only the phrase being spoken,
+ * with the current word picked out, in a fixed band at the bottom of the safe area.
+ */
+const Hud: React.FC<{ color: string; ground: string; progress: number; t: number; words: Word[] }> = ({ color, ground, progress, t, words }) => {
+  const size = 46;
+  if (captionFor !== words) { captionFor = words; captionRows = phrasesOf(words, size); }
+  const ms = t * 1000;
+  let row: Word[] | null = null;
+  for (let i = 0; i < captionRows.length; i++) { const next = captionRows[i + 1]; if (ms >= captionRows[i][0].start - 120 && (!next || ms < next[0].start - 120)) row = captionRows[i]; }
+  const space = advance(' ', size);
+  let x = row ? CX - advance(row.map((w) => w.text).join(' '), size) / 2 : 0;
+  return (
+    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', inset: 0 }}>
+      <rect x={LEFT} y={228} width={MAXW} height={8} fill={color} fillOpacity={0.25} />
+      <rect x={LEFT} y={228} width={(MAXW * progress) / 100} height={8} fill={color} />
+      <text x={LEFT} y={298} fontFamily={GROTESK} fontWeight={700} fontSize={44} fill={color}>pliny<tspan fill={ground === RED ? OFF : RED}>.</tspan></text>
+      {row ? row.map((w, i) => {
+        const here = x, wide = advance(w.text, size), now = ms >= w.start && (i + 1 >= row!.length || ms < row![i + 1].start);
+        x += wide + space;
+        return (
+          <g key={`${w.start}`}>
+            {now ? <rect x={here - 10} y={1458 - 44} width={wide + 20} height={60} rx={8} fill={color} /> : null}
+            <text x={here} y={1458} fontFamily={GROTESK} fontWeight={700} fontSize={size} fill={now ? ground : color} fillOpacity={now || ms >= w.start ? 1 : 0.55}>{w.text}</text>
+          </g>
+        );
+      }) : null}
+    </svg>
+  );
+};
 
 /** The beats, cut together by whip pan. `t` is the voice's clock in seconds. */
-export const Directed: React.FC<{ beats: Timed[]; t: number; progress: number; before?: React.ReactNode }> = ({ beats, t, progress, before }) => {
+export const Directed: React.FC<{ beats: Timed[]; words: Word[]; t: number; progress: number; before?: React.ReactNode }> = ({ beats, words, t, progress, before }) => {
   // A whip straddles the first word of the new beat's sentence: it starts a little before it and is over just after.
   const whipOf = (b: Timed) => [b.t0 - 0.16, b.t0 + 0.1] as const;
   let at = 0;
@@ -623,7 +814,7 @@ export const Directed: React.FC<{ beats: Timed[]; t: number; progress: number; b
         {whipping ? <div style={{ position: 'absolute', inset: 0, transform: `translateX(${-W * e}px)` }}>{at > 0 ? scene(beats[at - 1], at - 1) : before}</div> : null}
         <div style={{ position: 'absolute', inset: 0, transform: whipping ? `translateX(${W * (1 - e)}px)` : undefined }}>{scene(b, at)}</div>
       </div>
-      {whipping && at === 0 ? null : <Hud color={onto(whipping && e < 0.5 ? GROUNDS[beats[at - 1].background] ?? INK : ground)} progress={progress} />}
+      {whipping && at === 0 ? null : (() => { const under = whipping && e < 0.5 ? GROUNDS[beats[at - 1].background] ?? INK : ground; return <Hud color={onto(under)} ground={under} progress={progress} t={t} words={words} />; })()}
     </div>
   );
 };

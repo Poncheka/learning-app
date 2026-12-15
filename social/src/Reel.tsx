@@ -179,7 +179,7 @@ export const Reel: React.FC<{ story: Story }> = ({ story }) => {
       {/* The story stops on its last word and the sting answers it, the same one the app plays. */}
       <Sequence from={f(cliffAt + 0.1)} durationInFrames={f(4.6)}><Audio src={staticFile('audio/sting.mp3')} startFrom={f(STING_SKIP)} volume={0.9} /></Sequence>
       {/* A story with a beat sheet plays the directed cut: one line and one picture a beat. */}
-      {timed && t < endAt + SWIPE ? <Directed beats={timed} t={ms / 1000} progress={progress} before={<AbsoluteFill style={{ transform: `scale(${interpolate(t, [0, LEAD], [1, 1.04], clamp)})` }}><Cover story={story} /></AbsoluteFill>} /> : null}
+      {timed && t < endAt + SWIPE ? <Directed beats={timed} words={story.words} t={ms / 1000} progress={progress} before={<AbsoluteFill style={{ transform: `scale(${interpolate(t, [0, LEAD], [1, 1.04], clamp)})` }}><Cover story={story} /></AbsoluteFill>} /> : null}
       {!timed && t < endAt + SWIPE ? (
         <>
           <CardArt story={story} scale={push} />

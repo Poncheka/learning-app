@@ -51,9 +51,10 @@ for (const s of stories) {
 }
 console.log(`Wrote ${stories.length} story pages, ${stories.filter((s) => s.transcript).length} with a transcript.`);
 
-// The web app (Listen, a player page for every story, topic pages). It is written under /preview until it
-// replaces the home page. If its story list cannot be read, the rest of the site is still published.
-process.env.WEB_BASE ??= '/preview';
+// The web app is the site: Listen is the home page, and every story that can be played start to finish gets its
+// player page, written over the older share page for that story. If its story list cannot be read, the older home
+// page and share pages written above are published as they were, so the site is never empty.
+process.env.WEB_BASE ??= '';
 try {
   await import('./build-web.mjs');
 } catch (error) {

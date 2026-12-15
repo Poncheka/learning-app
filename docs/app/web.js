@@ -485,7 +485,13 @@
       auth('otp?redirect_to=' + encodeURIComponent(back), { email: email, create_user: true }).then(function (r) {
         if (r.ok) { form.innerHTML = '<button type="button" class="round x" aria-label="Close">' + icon('close', 20) + '</button><h2 class="serif">Check <em>your inbox.</em></h2><p class="why">We sent a link to ' + esc(email) + '. Open it on this device and you are in.</p>'; return; }
         var code = r.body && (r.body.error_code || r.body.code);
-        if (code === 'email_address_not_authorized') return fail('Sign-ups open very soon. This email is not on the early list yet.');
+        if (code === 'email_address_not_authorized') {
+          // Accounts are opening in stages. Until this email can have one, it joins the waitlist, so nobody who asks is lost.
+          return fetch(API + 'site', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, source: 'web_signup', src: src || undefined }) }).then(function (w) {
+            if (!w.ok) throw new Error('refused');
+            form.innerHTML = '<button type="button" class="round x" aria-label="Close">' + icon('close', 20) + '</button><h2 class="serif">You\u2019re <em>on the list.</em></h2><p class="why">Accounts are opening a few at a time. We will email ' + esc(email) + ' the moment yours is ready. Everything here is free to hear in the meantime.</p>';
+          }).catch(function () { fail('Sign-ups open very soon. Try again in a little while.'); });
+        }
         if (r.status === 429) return fail('A link was just sent. Check your inbox, or try again in a minute.');
         fail('The link could not be sent. Try again in a moment.');
       }, function () { fail('The link could not be sent. Check your connection and try again.'); });
