@@ -77,7 +77,6 @@ ${head}</head>
 <aside class="side">
 <a class="wordmark sg" href="${BASE}/">pliny.</a>
 <nav aria-label="Main">${NAV.map(([k, l, h, i]) => link(k, l, h, i, 20)).join('')}</nav>
-<div class="beta"><b>Private beta</b><span>Want stories made for you? <a href="${BASE}/ideas/">Join the waitlist.</a></span></div>
 </aside>
 <div class="col">
 <header class="top"><a class="wordmark sg" href="${BASE}/">pliny.</a><div class="auth"><button type="button" class="in" data-auth="in">Log in</button><button type="button" class="up" data-auth="up">Sign up</button></div></header>
@@ -98,9 +97,9 @@ const write = (path, html) => { const dir = join(out, BASE, path); mkdirSync(dir
 const res = await fetch(`${API}?catalog=1`);
 if (!res.ok) throw new Error(`The story list could not be read: ${res.status}`);
 const { stories } = await res.json();
-// Newest first, with the best liked lifted: a like is worth about three days of freshness.
-const score = (s) => Date.parse(s.made || 0) / 86400000 + 3 * (s.likes || 0);
-stories.sort((a, b) => score(b) - score(a));
+// The order of Listen: what people liked most (likes less dislikes), then what was listened to most, then newest.
+const net = (s) => (s.likes || 0) - (s.dislikes || 0);
+stories.sort((a, b) => net(b) - net(a) || (b.listens || 0) - (a.listens || 0) || Date.parse(b.made || 0) - Date.parse(a.made || 0));
 const topics = [...new Map(stories.filter((s) => s.topic).map((s) => [s.topic.slug, s.topic])).values()]
   .map((t) => ({ ...t, count: stories.filter((s) => s.topic?.slug === t.slug).length }))
   .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
@@ -157,8 +156,8 @@ for (const s of stories) {
 </div>
 <div class="controls"><button type="button" class="round" id="p-dislike" aria-label="Dislike" aria-pressed="false">${I.dn(20)}</button><button type="button" class="skip" id="p-rew" aria-label="Back 15 seconds">${skip(false)}</button><button type="button" class="main" id="p-play" aria-label="Play">${I.play(34)}</button><button type="button" class="skip" id="p-fwd" aria-label="Forward 15 seconds">${skip(true)}</button><button type="button" class="round" id="p-like" aria-label="Like" aria-pressed="false">${I.up(20)}</button></div>
 <details class="fold yellow" id="p-chapters"><summary><span class="label" id="p-ch-label">Chapter 1 of ${s.chapters.length}</span><span class="now" id="p-ch-now">${esc(s.chapters[0].title)}</span>${CHEV}</summary><ol class="chapters">${s.chapters.map((c, i) => `<li><button type="button" data-chapter="${i}"><span class="n">${i + 1}</span><span class="t">${esc(c.title)}</span><span class="d">${clock(c.seconds)}</span></button></li>`).join('')}</ol></details>
-<details class="fold" id="p-words"><summary><span class="label">Transcript</span><span class="now">Read the whole story</span>${CHEV}</summary><div class="words">${s.chapters.map((c) => `<h2 class="serif">${esc(c.title)}</h2>${c.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}`).join('')}</div></details>
-${s.sources.length ? `<details class="fold" id="p-sources"><summary><span class="label">Sources</span><span class="now">${s.sources.length} ${s.sources.length === 1 ? 'source' : 'sources'}</span>${CHEV}</summary><ol class="sources">${s.sources.map((x) => `<li><a href="${esc(x.url)}" rel="noopener" target="_blank">${esc(x.title)}</a></li>`).join('')}</ol></details>` : ''}
+<details class="more" id="p-words"><summary>Transcript${CHEV}</summary><div class="words">${s.chapters.map((c) => `<h2 class="serif">${esc(c.title)}</h2>${c.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('')}`).join('')}</div></details>
+${s.sources.length ? `<details class="more" id="p-sources"><summary>Sources (${s.sources.length})${CHEV}</summary><ol class="sources">${s.sources.map((x) => `<li><a href="${esc(x.url)}" rel="noopener" target="_blank">${esc(x.title)}</a></li>`).join('')}</ol></details>` : ''}
 <p class="note">Narrated with an AI voice. ${esc(sourcesNote)} Pliny writes each story from its sources.</p>
 </article>`;
   // The page carries what the player needs, so play starts without another request. The words stay in the HTML.
@@ -170,9 +169,11 @@ ${s.sources.length ? `<details class="fold" id="p-sources"><summary><span class=
 }
 
 // Ideas and Library ask for an account. Until someone is signed in, each shows why, and the way back to listening.
+// The stack of three covers on a gate: the top stories' artwork, as in the design.
+const stack = `<div class="stack" aria-hidden="true">${stories.slice(0, 3).map((x) => `<span>${art(x)}</span>`).join('')}</div>`;
 const gate = (name, path, what, why) => write(path, page({
   path: path + '/', name, title: `${what === 'ideas' ? 'Ideas' : 'Library'}. Pliny.`, description: why,
-  body: `<section class="gate"><div class="shapes" aria-hidden="true"><i style="width:64px;height:64px;border-radius:32px;background:#FF5438"></i><i style="width:44px;height:44px;background:#EFFF00;border:1.5px solid #17191B"></i><i style="width:64px;height:32px;border-radius:32px 32px 0 0;background:#2447FF"></i></div><h1 class="serif">Log in to see <em>your ${what}.</em></h1><p>${why}</p><div class="row"><button type="button" class="pill dark" data-auth="up">Sign up</button><button type="button" class="pill" data-auth="in">Log in</button></div><a class="free" href="${BASE}/">Keep listening free, no account needed</a></section>`,
+  body: `<section class="gate">${stack}<h1 class="serif">Log in to see <em>your ${what}.</em></h1><p>${why}</p><div class="row"><button type="button" class="pill dark" data-auth="up">Sign up</button><button type="button" class="pill" data-auth="in">Log in</button></div><a class="free" href="${BASE}/">Keep listening free, no account needed</a></section>`,
 }));
 gate('ideas', '/ideas', 'ideas', 'Ideas is where you tell us what you\u2019re into, and Pliny makes new stories about it. You need an account to use it.');
 gate('library', '/library', 'library', 'Your library keeps every story you\u2019ve heard, on every device. You need an account to use it.');

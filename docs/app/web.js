@@ -232,9 +232,10 @@
   var bar = document.createElement('div');
   bar.className = 'bar'; bar.hidden = true;
   bar.innerHTML = '<a class="open" href="#"><span class="disc"></span><span class="words-col"><div class="t"></div><div class="s"></div></span></a>' +
-    '<span class="wide"><span class="time"></span><button type="button" data-do="rew" aria-label="Back 15 seconds">' + skipIcon(false) + '</button></span>' +
+    '<span class="mid"><button type="button" class="wide" data-do="dislike" aria-label="Dislike" aria-pressed="false">' + icon('dn', 18) + '</button><button type="button" class="wide" data-do="rew" aria-label="Back 15 seconds">' + skipIcon(false) + '</button>' +
     '<button type="button" class="tog" data-do="toggle" aria-label="Play"></button>' +
-    '<span class="wide"><button type="button" data-do="fwd" aria-label="Forward 15 seconds">' + skipIcon(true) + '</button><button type="button" data-do="dislike" aria-label="Dislike" aria-pressed="false">' + icon('dn', 18) + '</button><button type="button" data-do="like" aria-label="Like" aria-pressed="false">' + icon('up', 18) + '</button><button type="button" data-do="share" aria-label="Share this story">' + icon('share', 18) + '</button><button type="button" class="pill" data-do="done">Done</button></span>';
+    '<button type="button" class="wide" data-do="fwd" aria-label="Forward 15 seconds">' + skipIcon(true) + '</button><button type="button" class="wide" data-do="like" aria-label="Like" aria-pressed="false">' + icon('up', 18) + '</button></span>' +
+    '<span class="end"><span class="time"></span><button type="button" class="wide" data-do="share" aria-label="Share this story">' + icon('share', 18) + '</button><button type="button" class="pill" data-do="done">Done</button></span>';
   document.body.appendChild(bar);
   function act(what) {
     if (!P.story && what !== 'toggle') return;
@@ -400,6 +401,12 @@
     var rest = url.pathname.slice(BASE.length);
     if (!/^\/($|s\/|topics\/|ideas\/|library\/)/.test(rest)) return;
     e.preventDefault();
+    // A tap anywhere on a story's card starts it playing, and opens its player.
+    var card = a.closest('[data-story]');
+    if (card && catalog) {
+      var slug = card.getAttribute('data-story'), picked = catalog.stories.find(function (x) { return x.slug === slug; });
+      if (picked && !(P.story && P.story.slug === slug && !P.finished)) { var from = resumeAt(picked), i = chapterAt(picked, from); start(picked, i, from - picked.chapters.slice(0, i).reduce(function (t, c) { return t + c.seconds; }, 0)); }
+    }
     go(url.pathname + url.search, true);
   });
   window.addEventListener('popstate', function () { go(location.pathname + location.search, false); });
