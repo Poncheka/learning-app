@@ -164,6 +164,24 @@ body.own .bar{display:none}
 .toast{position:fixed;left:50%;bottom:calc(var(--tabs) + var(--bar) + 20px);transform:translateX(-50%);z-index:70;background:var(--ink);color:var(--paper);padding:12px 18px;border-radius:24px;font-size:14px;font-weight:600;max-width:calc(100vw - 32px)}
 
 /* ---------- desktop: the tab bar becomes a sidebar, the mini player a bar along the bottom ---------- */
+.find #shuffle{width:44px;padding:0;justify-content:center;font-size:0;gap:0;flex:none}
+.bar{overflow:hidden}
+.bar .prog{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(247,247,244,.16)}
+.bar .prog i{display:block;height:100%;width:0;background:var(--yellow)}
+.auth .me{width:40px;height:40px;border-radius:20px;border:1.5px solid var(--ink);background:var(--white);display:flex;align-items:center;justify-content:center;padding:0;overflow:hidden}
+.auth .me img{width:100%;height:100%;object-fit:cover;display:block}
+.settings .pic{display:flex;align-items:center;gap:14px;margin:4px 0 6px}
+.settings .face{width:72px;height:72px;border-radius:36px;border:1.5px solid var(--ink);background:var(--yellow);overflow:hidden;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer;font-family:"Space Grotesk",sans-serif;font-weight:700;font-size:28px}
+.settings .face img{width:100%;height:100%;object-fit:cover}
+.settings .email{font-size:15px;font-weight:600;word-break:break-all}
+.settings .link{font-size:14px;text-decoration:underline;cursor:pointer;color:var(--soft)}
+.chips.wrap{flex-wrap:wrap;overflow:visible;margin:0;padding:0}
+.chips button{height:40px;padding:0 16px;border-radius:20px;border:1.5px solid var(--ink);background:var(--white);font:inherit;font-size:14px;font-weight:600;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.chips button[aria-pressed=true],.chips button.has{background:var(--ink);color:var(--paper)}
+.ideas{max-width:760px}
+.ideas .eyebrow{margin:8px 0 -6px;font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--soft)}
+.ideas .wide-go{height:52px;border-radius:26px;justify-content:center;font-size:16px;align-self:flex-start;padding:0 28px}
+.ideas .wide-go[disabled]{opacity:.5}
 /* ---------- accounts ---------- */
 .auth .who{display:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--soft)}
 .sheet{position:fixed;inset:0;z-index:80;background:rgba(23,25,27,.55);display:flex;align-items:flex-end;justify-content:center}
@@ -242,7 +260,14 @@ body.own .bar{display:none}
   .find{max-width:none}
   .find .search{max-width:420px}
   .find #play-all{margin-left:auto}
-  .sheet{align-items:center}
+  /* One center line on desktop: the middle of the page beside the side nav. The gate, the player, the sheet and the bar's play button all sit on it. */
+  .sheet{align-items:center;padding-left:260px}
+  .bar{grid-template-columns:minmax(0,1fr) minmax(0,1fr);overflow:visible}
+  .bar .mid{position:absolute;left:calc(50% + 130px);top:50%;transform:translate(-50%,-50%)}
+  .bar .open{max-width:calc(50vw - 60px)}
+  .bar .prog{bottom:auto;top:-1.5px}
+  .find #shuffle{margin-left:auto;width:auto;padding:0 18px;font-size:15px;gap:8px}
+  .find #shuffle+#play-all{margin-left:0}
   .auth .who{display:block}
   .shelves{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
   .gate h1{font-size:52px}

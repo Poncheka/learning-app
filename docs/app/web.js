@@ -25,6 +25,7 @@
     dn: '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 14V3M17 14l-4 7c-1.5 0-2.5-1-2.5-2.5V16H5.5a2 2 0 0 1-2-2.3l1.2-8A2 2 0 0 1 6.7 4H17"/></svg>',
     share: '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg>',
     arrow: '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>',
+    gear: '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>',
     close: '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   };
   function icon(name, size) { return ICON[name].replace(/SZ/g, size || 22); }
@@ -234,7 +235,7 @@
   // ---------- the bar that follows a playing story around ----------
   var bar = document.createElement('div');
   bar.className = 'bar'; bar.hidden = true;
-  bar.innerHTML = '<a class="open" href="#"><span class="disc"></span><span class="words-col"><div class="t"></div><div class="s"></div></span></a>' +
+  bar.innerHTML = '<span class="prog" aria-hidden="true"><i></i></span><a class="open" href="#"><span class="disc"></span><span class="words-col"><div class="t"></div><div class="s"></div></span></a>' +
     '<span class="mid"><button type="button" class="wide" data-do="dislike" aria-label="Dislike" aria-pressed="false">' + icon('dn', 18) + '</button><button type="button" class="wide" data-do="rew" aria-label="Back 15 seconds">' + skipIcon(false) + '</button>' +
     '<button type="button" class="tog" data-do="toggle" aria-label="Play"></button>' +
     '<button type="button" class="wide" data-do="fwd" aria-label="Forward 15 seconds">' + skipIcon(true) + '</button><button type="button" class="wide" data-do="like" aria-label="Like" aria-pressed="false">' + icon('up', 18) + '</button></span>' +
@@ -272,6 +273,7 @@
       if (!bar.querySelector('.disc').firstChild && catalog) bar.querySelector('.disc').innerHTML = artOf(P.story);
       bar.querySelector('.s').textContent = 'Ch. ' + (P.at + 1) + ': ' + P.story.chapters[P.at].title;
       bar.querySelector('.time').textContent = clock(position()) + ' / ' + clock(total());
+      bar.querySelector('.prog i').style.width = Math.min(100, (position() / total()) * 100) + '%';
       var tog = bar.querySelector('.tog');
       tog.innerHTML = icon(playing ? 'pause' : 'play', 20); tog.setAttribute('aria-label', playing ? 'Pause' : 'Play');
       var v = verdictOf(P.story.slug);
@@ -354,6 +356,7 @@
 
   // ---------- Listen ----------
   function visibleStories() { return Array.prototype.slice.call(document.querySelectorAll('#stories [data-story]')).filter(function (c) { return !c.hidden; }).map(function (c) { return c.getAttribute('data-story'); }); }
+  function shuffled(list) { list = list.slice(); for (var i = list.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = list[i]; list[i] = list[j]; list[j] = t; } return list; }
   function initListen() {
     var search = $('search');
     if (!search) return;
@@ -365,6 +368,11 @@
     search.addEventListener('input', filter);
     $('filters').addEventListener('click', function () { var open = $('chips').hidden; $('chips').hidden = !open; $('filters').setAttribute('aria-expanded', String(open)); store.set('chips', open); });
     if (store.get('chips', false) && $('chips').hidden) { $('chips').hidden = false; $('filters').setAttribute('aria-expanded', 'true'); }
+    if ($('shuffle')) $('shuffle').addEventListener('click', function () {
+      var queue = shuffled(visibleStories());
+      if (!queue.length) return;
+      loadCatalog().then(function () { var first = catalog && catalog.stories.find(function (s) { return s.slug === queue[0]; }); if (first) start(first, 0, 0, queue); });
+    });
     $('play-all').addEventListener('click', function () {
       var queue = visibleStories();
       if (!queue.length) return;
@@ -409,7 +417,7 @@
     return mine({ action: 'me' }).then(function (me) {
       A.ready = true;
       if (!me) { paintAccount(); return; }
-      A.email = me.email; A.full = !!me.full_access; A.library = me.library || [];
+      A.email = me.email; A.full = !!me.full_access; A.library = me.library || []; A.name = me.first_name || null; A.avatar = me.avatar_url || null;
       // What was liked before signing in moves to the account, and the account's verdicts come to this browser.
       var likes = store.get('likes', {}), known = {};
       A.library.forEach(function (row) { known[row.slug] = row; });
@@ -475,7 +483,8 @@
     if (!b) return;
     e.preventDefault();
     var what = b.getAttribute('data-auth');
-    if (what === 'out') { var p = A.session && A.session.access; keep(null); signedOut(); if (p) fetch(SB + '/auth/v1/logout', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + p } }).catch(function () {}); toast('You are logged out.'); return; }
+    if (what === 'settings') return openSettings();
+    if (what === 'out') { closeSheet(); var p = A.session && A.session.access; keep(null); signedOut(); if (p) fetch(SB + '/auth/v1/logout', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + p } }).catch(function () {}); toast('You are logged out.'); return; }
     openSheet(what);
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
@@ -490,16 +499,101 @@
     else setTimeout(function () { toast('That link has expired. Ask for a new one.'); }, 400);
   })();
 
+  // ---------- settings: the picture, the interests, and the way out ----------
+  function openSettings() {
+    closeSheet();
+    sheet = document.createElement('div');
+    sheet.className = 'sheet';
+    sheet.innerHTML = '<div class="in settings"><button type="button" class="round x" aria-label="Close">' + icon('close', 20) + '</button><h2 class="serif">Your <em>account.</em></h2>' +
+      '<div class="pic"><label class="face" title="Change your picture">' + (A.avatar ? '<img src="' + esc(A.avatar) + '" alt="">' : '<span>' + esc((A.name || A.email || '?').charAt(0).toUpperCase()) + '</span>') + '<input type="file" accept="image/*" class="sr"></label><div><div class="email">' + esc(A.email) + '</div><label class="link">Change picture<input type="file" accept="image/*" class="sr"></label></div></div>' +
+      (A.full ? '<button type="button" class="pill" data-set="reset">Reset my interests</button>' : '') +
+      '<button type="button" class="pill dark" data-auth="out">Log out</button></div>';
+    document.body.appendChild(sheet);
+    sheet.addEventListener('click', function (e) {
+      if (e.target === sheet || e.target.closest('.x')) return closeSheet();
+      var b = e.target.closest('[data-set=reset]');
+      if (!b) return;
+      if (b.getAttribute('data-sure') !== '1') { b.setAttribute('data-sure', '1'); b.textContent = 'Tap again to clear them all'; return; }
+      b.disabled = true;
+      mine({ action: 'reset_interests' }).then(function (d) { closeSheet(); if (!d) return toast('That did not work. Try again.'); toast('Your interests are cleared.'); go(BASE + '/ideas/', true); });
+    });
+    sheet.addEventListener('change', function (e) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      toast('Saving your picture…');
+      squared(file).then(function (blob) {
+        return mine({ action: 'avatar_upload' }).then(function (up) {
+          if (!up || !up.url) throw new Error('no address');
+          return fetch(up.url, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob }).then(function (r) { if (!r.ok) throw new Error('refused'); return mine({ action: 'set_profile', avatar_path: up.path }); });
+        });
+      }).then(function (saved) { if (!saved) throw new Error('not saved'); A.avatar = saved.avatar_url; paintAccount(); openSettings(); toast('Picture saved.'); }).catch(function () { toast('The picture could not be saved.'); });
+    });
+  }
+  /** A photo cut to a square and made small, so it loads fast everywhere it is shown. */
+  function squared(file) {
+    return new Promise(function (done, fail) {
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {
+        var side = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement('canvas');
+        c.width = c.height = 400;
+        c.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 400, 400);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { if (b) done(b); else fail(new Error('no picture')); }, 'image/jpeg', 0.86);
+      };
+      img.onerror = function () { fail(new Error('not a picture')); };
+      img.src = url;
+    });
+  }
+
+  // ---------- Ideas, for someone stories are made for: their interests ----------
+  var picked = [];
+  function paintIdeas(d) {
+    var view = $('view');
+    if (!A.full || document.body.getAttribute('data-page') !== 'ideas') return;
+    var have = d.interests || [], max = d.max || 20;
+    var names = have.map(function (t) { return t.label.toLowerCase(); });
+    var seen = {}, offer = (d.suggestions || []).concat(catalog ? catalog.stories.map(function (s) { return s.topic ? s.topic.name : ''; }) : []).filter(function (n) { var k = n.toLowerCase(); if (!n || seen[k] || names.indexOf(k) >= 0) return false; seen[k] = 1; return true; }).slice(0, 14);
+    var adder = '<form class="find" id="own"><label class="search"><span class="sr">Add an interest</span><input type="text" maxlength="40" placeholder="Add your own, like Roman engineering" autocomplete="off"></label><button type="submit" class="pill">Add</button></form>';
+    if (!have.length) {
+      picked.forEach(function (n) { if (offer.indexOf(n) < 0) offer.unshift(n); });
+      view.innerHTML = '<div class="mine ideas"><div class="head"><div><h1 class="serif">What are you <em>into?</em></h1><p>Pick a few, or add your own. Pliny makes true stories about them, just for you.</p></div></div>' +
+        '<div class="chips wrap">' + offer.map(function (n) { return '<button type="button" data-pick="' + esc(n) + '" aria-pressed="' + (picked.indexOf(n) >= 0) + '">' + esc(n) + '</button>'; }).join('') + '</div>' + adder +
+        '<button type="button" class="pill dark wide-go" id="save-picks"' + (picked.length ? '' : ' disabled') + '>' + (picked.length ? 'Save ' + picked.length + (picked.length === 1 ? ' interest' : ' interests') : 'Pick at least one') + '</button></div>';
+    } else {
+      view.innerHTML = '<div class="mine ideas"><div class="head"><div><h1 class="serif">Your <em>interests.</em></h1><p>Pliny makes stories about these. New ones arrive in the iPhone app first, and here once they are fully recorded.</p></div></div>' +
+        '<div class="chips wrap">' + have.map(function (t) { return '<button type="button" class="has" data-drop="' + esc(t.id) + '" aria-label="Remove ' + esc(t.label) + '">' + esc(t.label) + icon('close', 14) + '</button>'; }).join('') + '</div>' +
+        (have.length < max ? adder + (offer.length ? '<p class="eyebrow">More to try</p><div class="chips wrap">' + offer.map(function (n) { return '<button type="button" data-add="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>' : '') : '<p class="none">That is the most interests you can have. Remove one to add another.</p>') + '</div>';
+    }
+    var box = view.querySelector('.ideas');
+    function send(body) { return mine(body).then(function (r) { if (!r || !r.interests) return toast('That could not be saved. Try again.'); picked = []; paintIdeas(r); }); }
+    box.addEventListener('click', function (e) {
+      var pick = e.target.closest('[data-pick]'), drop = e.target.closest('[data-drop]'), add = e.target.closest('[data-add]'), save = e.target.closest('#save-picks');
+      if (pick) { var n = pick.getAttribute('data-pick'), i = picked.indexOf(n); if (i >= 0) picked.splice(i, 1); else picked.push(n); return paintIdeas(d); }
+      if (drop) { drop.disabled = true; return send({ action: 'remove_interest', id: drop.getAttribute('data-drop') }); }
+      if (add) { add.disabled = true; return send({ action: 'add_interests', labels: [add.getAttribute('data-add')] }); }
+      if (save && picked.length) { save.disabled = true; return send({ action: 'add_interests', labels: picked }); }
+    });
+    var own = box.querySelector('#own');
+    if (own) own.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var label = own.querySelector('input').value.trim().replace(/\s+/g, ' ');
+      if (!label) return;
+      if (!have.length) { if (picked.indexOf(label) < 0) picked.push(label); return paintIdeas(d); }
+      send({ action: 'add_interests', labels: [label] });
+    });
+  }
+
   // ---------- what changes on the page for someone signed in ----------
   var libView = store.get('libview', 'list'), libShelf = null;
   function paintAccount() {
     var box = document.querySelector('.auth');
     if (box) box.innerHTML = A.email
-      ? '<span class="who" title="' + esc(A.email) + '">' + esc(A.email) + '</span><button type="button" class="in" data-auth="out">Log out</button>'
+      ? '<button type="button" class="me" data-auth="settings" aria-label="Settings" title="' + esc(A.email) + '">' + (A.avatar ? '<img src="' + esc(A.avatar) + '" alt="">' : icon('gear', 20)) + '</button>'
       : '<button type="button" class="in" data-auth="in">Log in</button><button type="button" class="up" data-auth="up">Sign up</button>';
     if (!A.email) { if (document.querySelector('#view .mine')) go(location.pathname, false); return; }
     var page = document.body.getAttribute('data-page');
     if (page === 'library') loadCatalog().then(paintLibrary);
+    if (page === 'ideas' && A.full) { loadCatalog().then(function () { return mine({ action: 'interests' }); }).then(function (d) { if (d) paintIdeas(d); }); return; }
     if (page === 'ideas' && document.querySelector('#view .gate')) {
       var g = document.querySelector('#view .gate');
       g.querySelector('h1').innerHTML = A.full ? 'Ideas live in <em>the app.</em>' : 'You’re <em>on the list.</em>';
@@ -524,9 +618,10 @@
     all.forEach(function (x) { if (!x.story.topic) return; var sh = shelves.find(function (q) { return q.name === x.story.topic.name; }); if (!sh) shelves.push(sh = { name: x.story.topic.name, rows: [] }); sh.rows.push(x); });
     var open = libShelf && shelves.find(function (q) { return q.name === libShelf; });
     var body;
-    if (libView === 'list' || open) {
+    if (!all.length) body = '<p class="none">Nothing here yet. Play a story and it will be kept for you.</p>';
+    else if (libView === 'list' || open) {
       var rows = open ? open.rows : all;
-      body = (open ? '<div class="find"><button type="button" class="pill" data-lib="back">' + icon('close', 16) + esc(open.name) + '</button><button type="button" class="pill" id="lib-play">' + icon('play', 16) + 'Play all</button></div>' : '') + libRows(rows);
+      body = (open ? '<div class="find"><button type="button" class="pill" data-lib="back">' + icon('close', 16) + esc(open.name) + '</button><button type="button" class="pill" id="lib-play">' + icon('play', 16) + 'Play all</button><button type="button" class="pill" id="lib-shuffle">Shuffle</button></div>' : '') + libRows(rows);
     } else {
       body = '<div class="shelves">' + shelves.filter(function (q) { return q.rows.length || q.name === 'Everything' || q.name === 'Liked'; }).map(function (q) {
         return '<button type="button" class="shelf" data-shelf="' + esc(q.name) + '"><span class="stack small" aria-hidden="true">' + [0, 1, 2].map(function (i) { return '<span>' + (q.rows[i] ? artOf(q.rows[i].story) : '') + '</span>'; }).join('') + '</span><span class="title sg">' + esc(q.name) + '.</span><span class="meta">' + q.rows.length + (q.rows.length === 1 ? ' story' : ' stories') + '</span></button>';
@@ -539,6 +634,7 @@
       if (t) { var v = t.getAttribute('data-lib'); if (v === 'back') libShelf = null; else { libView = v; libShelf = null; store.set('libview', v); } return paintLibrary(); }
       if (sh) { libShelf = sh.getAttribute('data-shelf'); return paintLibrary(); }
       if (e.target.closest('#lib-play') && open && open.rows.length) start(open.rows[0].story, 0, 0, open.rows.map(function (x) { return x.story.slug; }));
+      if (e.target.closest('#lib-shuffle') && open && open.rows.length) { var q = shuffled(open.rows.map(function (x) { return x.story.slug; })); start(catalog.stories.find(function (s) { return s.slug === q[0]; }), 0, 0, q); }
     });
     paint();
   }

@@ -37,6 +37,7 @@ const I = {
   back: (s) => stroke('M15 5l-7 7 7 7', s),
   share: (s) => stroke('M12 15V3M7 8l5-5 5 5M5 12v8h14v-8', s),
   search: (s) => stroke('M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM20 20l-4-4', s, 2),
+  shuffle: (s) => stroke('M3 7h3.5c5 0 6 10 11 10H21M3 17h3.5c1.6 0 2.8-1 3.8-2.4M21 7h-3.5c-1.6 0-2.8 1-3.8 2.4M18 4l3 3-3 3M18 14l3 3-3 3', s, 2),
   filter: (s) => stroke('M4 6h16M7 12h10M10 18h4', s, 2),
   up: (s) => stroke('M7 10v11M7 10l4-7c1.5 0 2.5 1 2.5 2.5V8h5a2 2 0 0 1 2 2.3l-1.2 8A2 2 0 0 1 17.3 20H7', s, 2),
   dn: (s) => stroke('M17 14V3M17 14l-4 7c-1.5 0-2.5-1-2.5-2.5V16H5.5a2 2 0 0 1-2-2.3l1.2-8A2 2 0 0 1 6.7 4H17', s, 2),
@@ -109,7 +110,7 @@ const attrs = (s) => `data-story="${s.slug}" data-topic="${s.topic?.slug ?? ''}"
 const card = (s) => `<a class="card" href="${BASE}/s/${s.slug}/" ${attrs(s)}>${art(s)}<span class="txt"><span class="title sg">${esc(stopped(s.title))}</span><span class="meta">${meta(s)}</span></span></a>`;
 const hero = (s) => `<a class="hero" href="${BASE}/s/${s.slug}/" ${attrs(s)}><span class="art">${art(s)}</span><span class="txt">${s.topic ? `<span class="tag">${esc(s.topic.name)}</span>` : ''}<span class="title sg">${esc(stopped(s.title))}</span><span class="go"><span class="playdot">${I.play(22)}</span>Play. ${s.minutes} min</span></span></a>`;
 const chips = (on) => `<div class="chips" id="chips"${on ? '' : ' hidden'}><a href="${BASE}/" data-chip=""${on ? '' : ' aria-current="true"'}>All</a>${topics.map((t) => `<a href="${BASE}/topics/${t.slug}/" data-chip="${t.slug}"${on === t.slug ? ' aria-current="true"' : ''}>${esc(t.name)}</a>`).join('')}</div>`;
-const finder = (on) => `<div class="find"><label class="search">${I.search(18)}<span class="sr">Search stories</span><input type="search" id="search" placeholder="Search" autocomplete="off"></label><button type="button" class="round" id="filters" aria-label="Topics" aria-expanded="${on ? 'true' : 'false'}" aria-controls="chips">${I.filter(20)}</button><button type="button" class="pill" id="play-all">${I.play(16)}Play all</button></div>${chips(on)}`;
+const finder = (on) => `<div class="find"><label class="search">${I.search(18)}<span class="sr">Search stories</span><input type="search" id="search" placeholder="Search" autocomplete="off"></label><button type="button" class="round" id="filters" aria-label="Topics" aria-expanded="${on ? 'true' : 'false'}" aria-controls="chips">${I.filter(20)}</button><button type="button" class="pill" id="shuffle">${I.shuffle(16)}Shuffle</button><button type="button" class="pill" id="play-all">${I.play(16)}Play all</button></div>${chips(on)}`;
 const listing = (list) => (list.length ? `${hero(list[0])}<div class="grid" id="grid">${list.slice(1).map(card).join('')}</div>` : '') + `<p class="none" id="none"${list.length ? ' hidden' : ''}>No stories match that yet.</p>`;
 
 // Listen: every story, free, no sign-up.

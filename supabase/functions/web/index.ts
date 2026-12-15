@@ -9,6 +9,9 @@
 // POST { action: "me" }                                  who they are, whether stories are made for them, and their library.
 // POST { action: "listen", slug, seconds, finished? }     where they got to in a story.
 // POST { action: "verdict", slug, verdict: 1|0|-1 }       liked, cleared or not for me.
+// POST { action: "set_profile", first_name?, avatar_path? } / { action: "avatar_upload" }   their name and picture.
+// POST { action: "interests" | "add_interests" | "remove_interest" | "reset_interests" }  only for people with full
+//      access. These are passed on to the lesson function as that person, which keeps its own rules.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -144,6 +147,33 @@ async function library(userId: string) {
   return [...rows.values()].sort((a, b) => (a.at < b.at ? 1 : -1));
 }
 
+async function profile(userId: string) {
+  const { data } = await db.from("profiles").select("first_name, avatar_path").eq("user_id", userId).maybeSingle();
+  let avatar_url: string | null = null;
+  if (data?.avatar_path) avatar_url = (await db.storage.from("avatars").createSignedUrl(data.avatar_path, 7 * 86400)).data?.signedUrl ?? null;
+  return { first_name: data?.first_name ?? null, avatar_url };
+}
+
+function publishableKey(): string {
+  try {
+    const first = Object.values(JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") ?? "{}")).find((v) => typeof v === "string");
+    if (first) return first as string;
+  } catch {
+    // Fall through to the older name.
+  }
+  return Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+}
+
+/** Asks the lesson function something as the signed-in person. It decides what they may do. */
+async function asThem(req: Request, body: Record<string, unknown>) {
+  const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/lesson`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: publishableKey(), Authorization: req.headers.get("authorization") ?? "" },
+    body: JSON.stringify(body),
+  });
+  return json(await res.json().catch(() => ({ error: "Something went wrong." })), res.status);
+}
+
 async function account(req: Request, body: any) {
   const user = await asker(req);
   if (!user) return json({ error: "Sign in first." }, 401);
@@ -151,7 +181,41 @@ async function account(req: Request, body: any) {
     // A first visit makes their row. Full access is only ever given by hand.
     await db.from("access").upsert({ user_id: user.id }, { onConflict: "user_id", ignoreDuplicates: true });
     const { data: let_in } = await db.from("access").select("full_access").eq("user_id", user.id).maybeSingle();
-    return json({ email: user.email, full_access: let_in?.full_access === true, library: await library(user.id) });
+    return json({ email: user.email, full_access: let_in?.full_access === true, library: await library(user.id), ...(await profile(user.id)) });
+  }
+  if (body.action === "avatar_upload") {
+    // Each picture gets a new name, so the old one never shows from a cache after a change.
+    const path = `${user.id}/${Date.now()}.jpg`;
+    const { data, error } = await db.storage.from("avatars").createSignedUploadUrl(path);
+    if (error || !data) return json({ error: "The picture could not be uploaded." }, 500);
+    return json({ path, url: data.signedUrl });
+  }
+  if (body.action === "set_profile") {
+    const change: Record<string, unknown> = { user_id: user.id, updated_at: new Date().toISOString() };
+    if (body.first_name !== undefined) {
+      const name = String(body.first_name ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+      if (!name) return json({ error: "Give a name." }, 400);
+      change.first_name = name;
+    }
+    if (body.avatar_path !== undefined) {
+      // Only a picture this person uploaded, in their own folder.
+      const path = body.avatar_path === null ? null : String(body.avatar_path);
+      if (path !== null && !path.startsWith(`${user.id}/`)) return json({ error: "That picture is not yours." }, 400);
+      change.avatar_path = path;
+    }
+    const { error } = await db.from("profiles").upsert(change, { onConflict: "user_id" });
+    if (error) return json({ error: "That could not be saved." }, 500);
+    return json(await profile(user.id));
+  }
+  if (body.action === "interests") return await asThem(req, { action: "interests" });
+  if (body.action === "add_interests") return await asThem(req, { action: "add_interests", labels: body.labels });
+  if (body.action === "remove_interest") return await asThem(req, { action: "remove_interest", id: body.id });
+  if (body.action === "reset_interests") {
+    const { data: let_in } = await db.from("access").select("full_access").eq("user_id", user.id).maybeSingle();
+    if (let_in?.full_access !== true) return json({ error: "Not allowed." }, 403);
+    // Hidden, not deleted, so anything learned about a tag is kept. The same as removing each one.
+    await db.from("interests").update({ hidden: true }).eq("user_id", user.id);
+    return await asThem(req, { action: "interests" });
   }
   const topic = await topicId(body.slug);
   if (!topic) return json({ ok: false }, 404);
