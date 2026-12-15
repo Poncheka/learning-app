@@ -86,16 +86,16 @@ export default function RootLayout() {
     <>
       <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper } }}>
-        <Stack.Screen name="welcome" options={{ animation: 'fade', gestureEnabled: false }} />
+        <Stack.Screen name="welcome" options={{ animation: 'none', gestureEnabled: false }} />
         <Stack.Screen name="check-email" options={{ gestureEnabled: false }} />
         <Stack.Screen name="link-expired" options={{ gestureEnabled: false }} />
         <Stack.Screen name="auth" options={{ animation: 'none' }} />
-        <Stack.Screen name="your-name" options={{ animation: 'fade', gestureEnabled: false }} />
-        <Stack.Screen name="first-interests" options={{ animation: 'fade', gestureEnabled: false }} />
-        <Stack.Screen name="listen" options={{ animation: 'fade' }} />
-        <Stack.Screen name="library" options={{ animation: 'fade' }} />
-        <Stack.Screen name="interests" options={{ animation: 'fade' }} />
-        <Stack.Screen name="explore" options={{ animation: 'fade' }} />
+        <Stack.Screen name="your-name" options={{ animation: 'none', gestureEnabled: false }} />
+        <Stack.Screen name="first-interests" options={{ animation: 'none', gestureEnabled: false }} />
+        <Stack.Screen name="listen" options={{ animation: 'none' }} />
+        <Stack.Screen name="library" options={{ animation: 'none' }} />
+        <Stack.Screen name="interests" options={{ animation: 'none' }} />
+        <Stack.Screen name="explore" options={{ animation: 'none' }} />
         <Stack.Screen name="playlist" />
         <Stack.Screen name="chapters" options={{ presentation: 'modal' }} />
       </Stack>

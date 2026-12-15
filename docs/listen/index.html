@@ -45,6 +45,17 @@ h1 { margin: 0; font-family: 'Instrument Serif', serif; font-weight: 400; font-s
 .tag { flex: none; height: 34px; padding: 0 14px; border-radius: 17px; border: 1.5px solid var(--ink); background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; white-space: nowrap; }
 .tag[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 .list { padding: 0 20px 150px; }
+/* Play all: one button under the heading, and while it plays, a bar that stays at the top of the screen. */
+.all { padding: 14px 20px 2px; }
+.all button { height: 52px; padding: 0 24px 0 20px; border-radius: 26px; border: 0; background: var(--ink); color: var(--paper); font: inherit; font-size: 17px; font-weight: 600; display: inline-flex; align-items: center; gap: 10px; cursor: pointer; }
+.now { position: sticky; top: 0; z-index: 5; background: #EFFF00; border-bottom: 1.5px solid var(--ink); padding: 10px 20px; padding-top: max(10px, env(safe-area-inset-top)); display: flex; align-items: center; gap: 12px; }
+.now .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.now .count { font-size: 11px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; }
+.now .name { font-family: 'Instrument Serif', serif; font-size: 20px; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now button { width: 44px; height: 44px; border-radius: 22px; border: 1.5px solid var(--ink); background: var(--ink); color: var(--paper); display: flex; align-items: center; justify-content: center; flex: none; cursor: pointer; padding: 0; }
+.now button.plain { background: transparent; color: var(--ink); }
+.row.on .title { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.row.on .play { background: #EFFF00; color: var(--ink); border: 1.5px solid var(--ink); }
 .row { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .thumb { width: 84px; height: 112px; flex: none; overflow: hidden; background: var(--line); }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -72,7 +83,14 @@ h1 { margin: 0; font-family: 'Instrument Serif', serif; font-weight: 400; font-s
 <body>
 <div class="wrap">
   <div class="top"><a class="mark" href="/" id="home">pliny.</a><a class="pill" href="/" id="join">Join waitlist</a></div>
+  <div class="now" id="now" hidden>
+    <button type="button" id="now-toggle" aria-label="Pause"></button>
+    <div class="what"><span class="count" id="now-count"></span><span class="name" id="now-name"></span></div>
+    <button type="button" class="plain" id="now-next" aria-label="Next story"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 5v14l10-7zM17 5h2.5v14H17z"></path></svg></button>
+    <button type="button" class="plain" id="now-stop" aria-label="Stop"><svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 2l14 14M16 2L2 16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path></svg></button>
+  </div>
   <div class="head"><h1>Listen to stories <em>from our app.</em></h1><p>True stories, each told in a few minutes. Newest first. Free to listen, no app needed.</p></div>
+  <div class="all" id="all" hidden><button type="button" id="play-all"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>Play all</button></div>
   <div class="find" id="find" hidden><input id="q" type="search" placeholder="Search stories" aria-label="Search stories" autocomplete="off"></div>
   <div class="tags" id="tags" hidden></div>
   <div class="list" id="list"><p class="note">Loading the stories.</p></div>
@@ -117,7 +135,7 @@ h1 { margin: 0; font-family: 'Instrument Serif', serif; font-weight: 400; font-s
       .catch(function () { fail('That did not save. Check your connection and try again.'); })
       .then(function () { button.disabled = false; });
   });
-  var stories = [], tag = '';
+  var stories = [], tag = '', shownNow = [], playing = null;
 
   function el(name, cls, text) { var n = document.createElement(name); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function nice(t) { t = String(t || '').trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : ''; }
@@ -135,6 +153,8 @@ h1 { margin: 0; font-family: 'Instrument Serif', serif; font-weight: 400; font-s
     var shown = stories.filter(function (s) { return (!tag || s.tag === tag) && (!words || s.title.toLowerCase().indexOf(words) >= 0 || s.tag.toLowerCase().indexOf(words) >= 0); });
     list.textContent = '';
     if (!shown.length) { list.appendChild(el('p', 'note', stories.length ? 'No stories match that.' : 'The first stories are on their way. Check back soon.')); return; }
+    shownNow = shown;
+    document.getElementById('all').hidden = shown.length === 0;
     shown.forEach(function (s) {
       var a = el('a', 'row');
       a.href = '/s/' + s.slug + '/?src=' + encodeURIComponent(src);
@@ -147,6 +167,7 @@ h1 { margin: 0; font-family: 'Instrument Serif', serif; font-weight: 400; font-s
       var play = el('span', 'play');
       play.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>';
       a.appendChild(thumb); a.appendChild(w); a.appendChild(play);
+      if (playing && playing.slug === s.slug) a.className = 'row on';
       list.appendChild(a);
     });
   }
@@ -184,6 +205,86 @@ h1 { margin: 0; font-family: 'Instrument Serif', serif; font-weight: 400; font-s
     list.appendChild(p);
   });
   q.addEventListener('input', draw);
+
+  // ---------- Play all ----------
+  // One tap plays the stories on the page in order, each from its first chapter to its last, then the next story.
+  // It is one sound player for the whole run, so the phone lets it carry on from story to story by itself.
+  var API = 'https://ctssexvgotcdbuvlkrou.supabase.co/functions/v1/site';
+  var audio = new Audio(), queue = [], spot = 0, chapters = [], chapter = 0, misses = 0;
+  var visit = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  var now = document.getElementById('now'), toggle = document.getElementById('now-toggle');
+  var ICON_PAUSE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"></path></svg>';
+  var ICON_PLAY = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>';
+  audio.preload = 'auto';
+
+  // Plays are counted the same way a story page counts them, marked as coming from Play all.
+  function note(event, slug) {
+    try { fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body: JSON.stringify({ event: event, slug: slug, src: src, from: 'play_all', pct: null, visit: visit }) }).catch(function () {}); } catch (e) { /* counting never gets in the way of the story */ }
+  }
+  function show() {
+    var s = queue[spot];
+    now.hidden = !s;
+    if (!s) return;
+    document.getElementById('now-count').textContent = 'Story ' + (spot + 1) + ' of ' + queue.length;
+    document.getElementById('now-name').textContent = s.title;
+    var paused = audio.paused;
+    toggle.innerHTML = paused ? ICON_PLAY : ICON_PAUSE;
+    toggle.setAttribute('aria-label', paused ? 'Play' : 'Pause');
+    if ('mediaSession' in navigator) {
+      try { navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: 'Pliny', album: 'Stories from Pliny', artwork: s.cover ? [{ src: s.cover }] : [] }); } catch (e) { /* older browsers */ }
+    }
+  }
+  function stop() {
+    audio.pause(); audio.removeAttribute('src');
+    queue = []; playing = null; now.hidden = true;
+    draw();
+  }
+  function playChapter() {
+    // A chapter with no recording is passed over, and a story with none left hands on to the next.
+    while (chapter < chapters.length && !(chapters[chapter].ready && chapters[chapter].url)) chapter++;
+    if (chapter >= chapters.length) { note('finish', queue[spot].slug); return start(spot + 1); }
+    audio.src = chapters[chapter].url;
+    audio.play().then(function () { misses = 0; show(); }).catch(function () { show(); });
+  }
+  function start(i) {
+    if (i >= queue.length) return stop();
+    spot = i; chapters = []; chapter = 0;
+    playing = queue[spot];
+    draw(); show();
+    var mine = playing;
+    fetch(API + '?story=' + encodeURIComponent(mine.slug)).then(function (res) { return res.ok ? res.json() : null; }).then(function (d) {
+      if (playing !== mine) return;
+      // A story that will not load is skipped. Three in a row means the connection is gone, so it stops.
+      if (!d || !d.chapters || !d.chapters.length) { if (++misses >= 3) return stop(); return start(spot + 1); }
+      chapters = d.chapters;
+      note('play', mine.slug);
+      playChapter();
+    }).catch(function () { if (playing === mine) { if (++misses >= 3) stop(); else start(spot + 1); } });
+  }
+  // The silent clip that opens the run has no chapter behind it, so its ending and errors are left alone.
+  var real = function () { return !!playing && chapters.length > 0 && audio.src.indexOf('data:') !== 0; };
+  audio.addEventListener('ended', function () { if (!real()) return; chapter++; playChapter(); });
+  audio.addEventListener('error', function () { if (!real()) return; chapter++; if (++misses >= 3) stop(); else playChapter(); });
+  audio.addEventListener('pause', show);
+  audio.addEventListener('play', show);
+  document.getElementById('play-all').addEventListener('click', function () {
+    if (!shownNow.length) return;
+    queue = shownNow.slice(); misses = 0;
+    // The first sound has to start inside the tap, or a phone will refuse the later ones.
+    audio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+    audio.play().catch(function () {});
+    start(0);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  toggle.addEventListener('click', function () { if (audio.paused) audio.play().catch(function () {}); else audio.pause(); });
+  document.getElementById('now-next').addEventListener('click', function () { if (queue.length) start(spot + 1); });
+  document.getElementById('now-stop').addEventListener('click', stop);
+  if ('mediaSession' in navigator) {
+    try {
+      navigator.mediaSession.setActionHandler('nexttrack', function () { if (queue.length) start(spot + 1); });
+      navigator.mediaSession.setActionHandler('previoustrack', function () { if (queue.length) start(Math.max(0, spot - 1)); });
+    } catch (e) { /* older browsers */ }
+  }
 })();
 </script>
 </body>
