@@ -139,6 +139,7 @@
     var pct = (position() / total()) * 100;
     [25, 50, 75].forEach(function (mark) { if (pct >= mark) note('site', 'progress', P.story.slug, mark); });
     if (Date.now() - lastSave > 4000 && !P.sting) { lastSave = Date.now(); store.set('at', { slug: P.story.slug, chapter: P.at, time: Math.floor(audio.currentTime || 0) }); }
+    if (!P.sting && !P.finished && !audio.paused) saveListen(false);
     paint();
   }
 
@@ -147,6 +148,7 @@
   function setVerdict(slug, v) {
     var likes = store.get('likes', {});
     if (likes[slug] === v) delete likes[slug]; else { likes[slug] = v; note('web', v > 0 ? 'like' : 'dislike', slug); }
+    if (A.email) { touch(slug, { verdict: likes[slug] || 0 }); mine({ action: 'verdict', slug: slug, verdict: likes[slug] || 0 }); }
     store.set('likes', likes);
     paint();
   }
@@ -169,6 +171,7 @@
     P.wanted = false; P.finished = true; P.sting = null;
     var heard = store.get('heard', []);
     if (heard.indexOf(P.story.slug) < 0) { heard.push(P.story.slug); store.set('heard', heard.slice(-400)); }
+    if (natural) saveListen(true); else { lastSent = 0; saveListen(false); }
     store.set('at', null);
     note('site', natural ? 'finish' : 'progress', P.story.slug, natural ? undefined : Math.round((position() / total()) * 100));
     if (!natural) note('web', 'done', P.story.slug);
@@ -369,11 +372,179 @@
     });
   }
 
-  // ---------- accounts: the next step ----------
-  document.addEventListener('click', function (e) { if (e.target.closest('[data-auth]')) { e.preventDefault(); toast('Accounts open soon. Everything here is free to hear without one.'); } });
+  // ---------- accounts: an email link, no password. The same account as the iPhone app. ----------
+  var SB = 'https://ctssexvgotcdbuvlkrou.supabase.co';
+  var KEY = 'sb_publishable_2z0K3QTxhNCHb1S6cDEBIw_AxU6nVaz';
+  var A = { session: store.get('session', null), email: null, full: false, library: null, ready: false };
+  function auth(path, body) {
+    return fetch(SB + '/auth/v1/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: KEY }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); });
+  }
+  function keep(t) {
+    A.session = t && t.access_token ? { access: t.access_token, refresh: t.refresh_token, until: Date.now() + (Number(t.expires_in) || 3600) * 1000 } : null;
+    store.set('session', A.session);
+  }
+  var renewing = null;
+  /** The signed-in person's pass, renewed when it is about to run out. Null when signed out. */
+  function pass() {
+    if (!A.session) return Promise.resolve(null);
+    if (A.session.until - Date.now() > 60000) return Promise.resolve(A.session.access);
+    if (!renewing) renewing = auth('token?grant_type=refresh_token', { refresh_token: A.session.refresh }).then(function (r) {
+      renewing = null;
+      // Only a clear "no" signs the person out. A dropped connection keeps them in and tries again later.
+      if (r.ok) keep(r.body); else if (r.status === 400 || r.status === 401) { keep(null); signedOut(); }
+      return A.session ? A.session.access : null;
+    }, function () { renewing = null; return null; });
+    return renewing;
+  }
+  function mine(body) {
+    return pass().then(function (p) {
+      if (!p) return null;
+      return fetch(API + 'web', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + p }, keepalive: true, body: JSON.stringify(body) }).then(function (r) { return r.ok ? r.json() : null; });
+    }).catch(function () { return null; });
+  }
+  function signedOut() { A.email = null; A.full = false; A.library = null; A.ready = true; paintAccount(); }
+  function loadMe() {
+    if (!A.session) { A.ready = true; paintAccount(); return Promise.resolve(); }
+    return mine({ action: 'me' }).then(function (me) {
+      A.ready = true;
+      if (!me) { paintAccount(); return; }
+      A.email = me.email; A.full = !!me.full_access; A.library = me.library || [];
+      // What was liked before signing in moves to the account, and the account's verdicts come to this browser.
+      var likes = store.get('likes', {}), known = {};
+      A.library.forEach(function (row) { known[row.slug] = row; });
+      Object.keys(likes).forEach(function (slug) { if (!known[slug] || known[slug].verdict !== likes[slug]) { mine({ action: 'verdict', slug: slug, verdict: likes[slug] }); touch(slug, { verdict: likes[slug] }); } });
+      A.library.forEach(function (row) { if (row.verdict && !likes[row.slug]) likes[row.slug] = row.verdict; });
+      store.set('likes', likes);
+      paintAccount(); paint();
+    });
+  }
+  /** Keeps this browser's copy of the library in step with what was just sent to the server. */
+  function touch(slug, change) {
+    if (!A.library) return;
+    var row = A.library.find(function (r) { return r.slug === slug; });
+    if (!row) { row = { slug: slug, seconds: 0, finished: false, verdict: 0, at: '' }; A.library.unshift(row); }
+    Object.keys(change).forEach(function (k) { row[k] = change[k]; });
+    row.at = new Date().toISOString();
+  }
+  var lastSent = 0;
+  function saveListen(finished) {
+    if (!A.email || !P.story) return;
+    if (!finished && Date.now() - lastSent < 15000) return;
+    lastSent = Date.now();
+    var seconds = Math.floor(position());
+    touch(P.story.slug, finished ? { seconds: seconds, finished: true } : { seconds: seconds });
+    mine({ action: 'listen', slug: P.story.slug, seconds: seconds, finished: !!finished });
+  }
+
+  // The sheet that asks for an email.
+  var sheet = null;
+  function closeSheet() { if (sheet) { sheet.remove(); sheet = null; } }
+  function openSheet(mode) {
+    closeSheet();
+    sheet = document.createElement('div');
+    sheet.className = 'sheet';
+    sheet.innerHTML = '<form class="in" novalidate><button type="button" class="round x" aria-label="Close">' + icon('close', 20) + '</button>' +
+      '<h2 class="serif">' + (mode === 'up' ? 'Make it <em>yours.</em>' : 'Welcome <em>back.</em>') + '</h2>' +
+      '<p class="why">' + (mode === 'up' ? 'Keep a library of what you hear, on every device. No password: we email you a link.' : 'No password. We email you a link that signs you in.') + '</p>' +
+      '<label class="sr" for="sheet-email">Email</label><input id="sheet-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required>' +
+      '<p class="err" role="alert" hidden></p><button type="submit" class="pill dark">Email me a link</button></form>';
+    document.body.appendChild(sheet);
+    var form = sheet.querySelector('form'), input = sheet.querySelector('input'), err = sheet.querySelector('.err'), send = sheet.querySelector('[type=submit]');
+    input.focus();
+    sheet.addEventListener('click', function (e) { if (e.target === sheet || e.target.closest('.x')) closeSheet(); });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var email = input.value.trim().toLowerCase();
+      function fail(text) { err.textContent = text; err.hidden = false; send.disabled = false; send.textContent = 'Email me a link'; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail('That email does not look right.');
+      send.disabled = true; send.textContent = 'Sending…'; err.hidden = true;
+      // The link comes back to the page the person is on, so a story they were hearing is where they land.
+      var back = location.origin + location.pathname;
+      auth('otp?redirect_to=' + encodeURIComponent(back), { email: email, create_user: true }).then(function (r) {
+        if (r.ok) { form.innerHTML = '<button type="button" class="round x" aria-label="Close">' + icon('close', 20) + '</button><h2 class="serif">Check <em>your inbox.</em></h2><p class="why">We sent a link to ' + esc(email) + '. Open it on this device and you are in.</p>'; return; }
+        var code = r.body && (r.body.error_code || r.body.code);
+        if (code === 'email_address_not_authorized') return fail('Sign-ups open very soon. This email is not on the early list yet.');
+        if (r.status === 429) return fail('A link was just sent. Check your inbox, or try again in a minute.');
+        fail('The link could not be sent. Try again in a moment.');
+      }, function () { fail('The link could not be sent. Check your connection and try again.'); });
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-auth]');
+    if (!b) return;
+    e.preventDefault();
+    var what = b.getAttribute('data-auth');
+    if (what === 'out') { var p = A.session && A.session.access; keep(null); signedOut(); if (p) fetch(SB + '/auth/v1/logout', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + p } }).catch(function () {}); toast('You are logged out.'); return; }
+    openSheet(what);
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheet(); });
+
+  // A sign-in link lands back here with the session in the address. It is kept, and taken out of the address.
+  (function () {
+    var h = location.hash.slice(1);
+    if (!/access_token=|error_description=/.test(h)) return;
+    var q = new URLSearchParams(h);
+    history.replaceState({}, '', location.pathname + location.search);
+    if (q.get('access_token')) { keep({ access_token: q.get('access_token'), refresh_token: q.get('refresh_token'), expires_in: q.get('expires_in') }); setTimeout(function () { toast('You are in.'); }, 400); }
+    else setTimeout(function () { toast('That link has expired. Ask for a new one.'); }, 400);
+  })();
+
+  // ---------- what changes on the page for someone signed in ----------
+  var libView = store.get('libview', 'list'), libShelf = null;
+  function paintAccount() {
+    var box = document.querySelector('.auth');
+    if (box) box.innerHTML = A.email
+      ? '<span class="who" title="' + esc(A.email) + '">' + esc(A.email) + '</span><button type="button" class="in" data-auth="out">Log out</button>'
+      : '<button type="button" class="in" data-auth="in">Log in</button><button type="button" class="up" data-auth="up">Sign up</button>';
+    if (!A.email) { if (document.querySelector('#view .mine')) go(location.pathname, false); return; }
+    var page = document.body.getAttribute('data-page');
+    if (page === 'library') loadCatalog().then(paintLibrary);
+    if (page === 'ideas' && document.querySelector('#view .gate')) {
+      var g = document.querySelector('#view .gate');
+      g.querySelector('h1').innerHTML = A.full ? 'Ideas live in <em>the app.</em>' : 'You’re <em>on the list.</em>';
+      g.querySelector('p').textContent = A.full ? 'You have full access. For now, new stories are asked for in the iPhone app, and they show up here to hear.' : 'Stories made for you are by invite for now. Your account is set, and your place in line opens here soon.';
+      g.querySelector('.row').hidden = true;
+      g.querySelector('.free').textContent = 'Keep listening';
+    }
+  }
+  function libRows(rows) {
+    if (!rows.length) return '<p class="none">Nothing here yet. Play a story and it will be kept for you.</p>';
+    return '<div class="rows">' + rows.map(function (x) {
+      var s = x.story, left = Math.max(1, Math.round((s.seconds - x.row.seconds) / 60));
+      var state = x.row.finished ? 'Heard' : x.row.seconds > 5 ? left + ' min left' : s.minutes + ' min';
+      return '<a class="row-story" href="' + storyUrl(s) + '" data-story="' + s.slug + '"><span class="thumb">' + artOf(s) + '</span><span class="txt"><span class="title sg">' + esc(stopped(s.title)) + '</span><span class="meta">' + (s.topic ? esc(s.topic.name) + '. ' : '') + state + '</span></span>' + (x.row.verdict > 0 ? '<span class="liked" aria-label="Liked">' + icon('up', 18) + '</span>' : '') + '</a>';
+    }).join('') + '</div>';
+  }
+  function paintLibrary() {
+    var view = $('view');
+    if (!A.email || !catalog || document.body.getAttribute('data-page') !== 'library') return;
+    var all = (A.library || []).map(function (row) { return { row: row, story: catalog.stories.find(function (s) { return s.slug === row.slug; }) }; }).filter(function (x) { return x.story; });
+    var shelves = [{ name: 'Everything', rows: all }, { name: 'Liked', rows: all.filter(function (x) { return x.row.verdict > 0; }) }];
+    all.forEach(function (x) { if (!x.story.topic) return; var sh = shelves.find(function (q) { return q.name === x.story.topic.name; }); if (!sh) shelves.push(sh = { name: x.story.topic.name, rows: [] }); sh.rows.push(x); });
+    var open = libShelf && shelves.find(function (q) { return q.name === libShelf; });
+    var body;
+    if (libView === 'list' || open) {
+      var rows = open ? open.rows : all;
+      body = (open ? '<div class="find"><button type="button" class="pill" data-lib="back">' + icon('close', 16) + esc(open.name) + '</button><button type="button" class="pill" id="lib-play">' + icon('play', 16) + 'Play all</button></div>' : '') + libRows(rows);
+    } else {
+      body = '<div class="shelves">' + shelves.filter(function (q) { return q.rows.length || q.name === 'Everything' || q.name === 'Liked'; }).map(function (q) {
+        return '<button type="button" class="shelf" data-shelf="' + esc(q.name) + '"><span class="stack small" aria-hidden="true">' + [0, 1, 2].map(function (i) { return '<span>' + (q.rows[i] ? artOf(q.rows[i].story) : '') + '</span>'; }).join('') + '</span><span class="title sg">' + esc(q.name) + '.</span><span class="meta">' + q.rows.length + (q.rows.length === 1 ? ' story' : ' stories') + '</span></button>';
+      }).join('') + '</div>';
+    }
+    view.innerHTML = '<div class="mine"><div class="head"><div><h1 class="serif">Your <em>library.</em></h1><p>Everything you have heard, here and in the app.</p></div>' +
+      '<div class="toggle" role="group" aria-label="View"><button type="button" data-lib="list" aria-pressed="' + (libView === 'list') + '">List</button><button type="button" data-lib="shelves" aria-pressed="' + (libView !== 'list') + '">Playlists</button></div></div>' + body + '</div>';
+    view.querySelector('.mine').addEventListener('click', function (e) {
+      var t = e.target.closest('[data-lib]'), sh = e.target.closest('[data-shelf]');
+      if (t) { var v = t.getAttribute('data-lib'); if (v === 'back') libShelf = null; else { libView = v; libShelf = null; store.set('libview', v); } return paintLibrary(); }
+      if (sh) { libShelf = sh.getAttribute('data-shelf'); return paintLibrary(); }
+      if (e.target.closest('#lib-play') && open && open.rows.length) start(open.rows[0].story, 0, 0, open.rows.map(function (x) { return x.story.slug; }));
+    });
+    paint();
+  }
 
   // ---------- one app: moving between pages without stopping the sound ----------
-  function initView(data) { initListen(); initPlayer(data); paint(); }
+  function initView(data) { initListen(); initPlayer(data); paint(); if (A.ready) paintAccount(); }
   function swap(html, url, push) {
     var doc = new DOMParser().parseFromString(html, 'text/html'), next = doc.getElementById('view');
     if (!next) { location.href = url; return; }
@@ -430,4 +601,5 @@
   try { first = $('story-data') ? JSON.parse($('story-data').textContent) : null; } catch (e) { first = null; }
   loadCatalog().then(paint);
   initView(first);
+  loadMe();
 })();

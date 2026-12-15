@@ -4,6 +4,11 @@
 //
 // GET  ?catalog=1                              every story on the web, with its chapters, words and sources.
 // POST { event: "like"|"dislike"|"done", slug }   a listener's verdict or a tap on Done, counted without a name.
+//
+// For someone signed in (their pass in the Authorization header):
+// POST { action: "me" }                                  who they are, whether stories are made for them, and their library.
+// POST { action: "listen", slug, seconds, finished? }     where they got to in a story.
+// POST { action: "verdict", slug, verdict: 1|0|-1 }       liked, cleared or not for me.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -21,7 +26,7 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, secretKey());
 const AUDIO = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/lesson-audio/`;
 const ART_COUNT = 30;
 
-const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "content-type" };
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "content-type, authorization, apikey" };
 const json = (body: unknown, status = 200, cache = "no-store") => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": cache } });
 
 /** The same pick of background the app makes for a story, so the website shows the same artwork. */
@@ -95,12 +100,84 @@ async function note(body: any) {
   return json({ ok: true });
 }
 
+/** The signed-in person behind a request, or null. */
+async function asker(req: Request): Promise<{ id: string; email: string } | null> {
+  const pass = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (pass.split(".").length !== 3) return null;
+  const { data } = await db.auth.getUser(pass).catch(() => ({ data: null as any }));
+  return data?.user ? { id: data.user.id, email: data.user.email ?? "" } : null;
+}
+
+const SLUG = /^[a-z0-9-]{1,90}$/;
+async function topicId(slug: unknown): Promise<string | null> {
+  if (typeof slug !== "string" || !SLUG.test(slug)) return null;
+  const { data } = await db.from("topics").select("id").eq("slug", slug).maybeSingle();
+  return data?.id ?? null;
+}
+
+/** Everything a signed-in listener has heard: on the web, and in the app if they use it. */
+async function library(userId: string) {
+  const rows = new Map<string, { slug: string; seconds: number; finished: boolean; verdict: number; at: string }>();
+  // The app's side first, so that anything newer from the web is laid over it.
+  const { data: lessons } = await db.from("lessons").select("id, topic_id, started_at, finished_at, heard_position, hidden, topics(slug)").eq("user_id", userId).not("topic_id", "is", null).limit(1000);
+  const byLesson = new Map<string, string>();
+  for (const l of (lessons ?? []) as any[]) {
+    const slug = l.topics?.slug;
+    if (!slug || l.hidden || !(l.finished_at || Number(l.heard_position) > 0)) continue;
+    byLesson.set(l.id, slug);
+    const had = rows.get(slug);
+    const at = l.finished_at ?? l.started_at ?? "";
+    if (!had || at > had.at) rows.set(slug, { slug, seconds: 0, finished: Boolean(l.finished_at) || Boolean(had?.finished), verdict: had?.verdict ?? 0, at });
+  }
+  const { data: signals } = await db.from("signals").select("type, lesson_id, created_at").eq("user_id", userId).in("type", ["loved", "thumbs_up", "not_for_me", "thumbs_down", "cleared"]).order("created_at", { ascending: true }).limit(2000);
+  for (const g of (signals ?? []) as any[]) {
+    const row = rows.get(byLesson.get(g.lesson_id) ?? "");
+    if (row) row.verdict = g.type === "cleared" ? 0 : g.type === "loved" || g.type === "thumbs_up" ? 1 : -1;
+  }
+  const { data: heard } = await db.from("listens").select("seconds, finished, verdict, updated_at, topics(slug)").eq("user_id", userId).limit(1000);
+  for (const h of (heard ?? []) as any[]) {
+    const slug = h.topics?.slug;
+    if (!slug) continue;
+    const had = rows.get(slug);
+    rows.set(slug, { slug, seconds: h.seconds, finished: h.finished || Boolean(had?.finished), verdict: h.verdict !== 0 ? h.verdict : had?.verdict ?? 0, at: h.updated_at > (had?.at ?? "") ? h.updated_at : had!.at });
+  }
+  return [...rows.values()].sort((a, b) => (a.at < b.at ? 1 : -1));
+}
+
+async function account(req: Request, body: any) {
+  const user = await asker(req);
+  if (!user) return json({ error: "Sign in first." }, 401);
+  if (body.action === "me") {
+    // A first visit makes their row. Full access is only ever given by hand.
+    await db.from("access").upsert({ user_id: user.id }, { onConflict: "user_id", ignoreDuplicates: true });
+    const { data: let_in } = await db.from("access").select("full_access").eq("user_id", user.id).maybeSingle();
+    return json({ email: user.email, full_access: let_in?.full_access === true, library: await library(user.id) });
+  }
+  const topic = await topicId(body.slug);
+  if (!topic) return json({ ok: false }, 404);
+  const { data: had } = await db.from("listens").select("seconds, finished, verdict").eq("user_id", user.id).eq("topic_id", topic).maybeSingle();
+  const row = { user_id: user.id, topic_id: topic, seconds: had?.seconds ?? 0, finished: had?.finished ?? false, verdict: had?.verdict ?? 0, updated_at: new Date().toISOString() };
+  if (body.action === "listen") {
+    const seconds = Math.round(Number(body.seconds));
+    if (Number.isFinite(seconds) && seconds >= 0 && seconds < 36000) row.seconds = seconds;
+    if (body.finished === true) row.finished = true;
+  } else if (body.action === "verdict") {
+    if (![1, 0, -1].includes(body.verdict)) return json({ error: "Not understood." }, 400);
+    row.verdict = body.verdict;
+  } else return json({ error: "Not understood." }, 400);
+  const { error } = await db.from("listens").upsert(row, { onConflict: "user_id,topic_id" });
+  return json({ ok: !error }, error ? 500 : 200);
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   try {
     const url = new URL(req.url);
     if (req.method === "GET" && url.searchParams.get("catalog")) return await catalog();
-    if (req.method === "POST") return await note(await req.json().catch(() => ({})));
+    if (req.method === "POST") {
+      const body = await req.json().catch(() => ({}));
+      return typeof body.action === "string" ? await account(req, body) : await note(body);
+    }
     return json({ error: "Not understood." }, 400);
   } catch (err) {
     console.log("web failed:", String(err));

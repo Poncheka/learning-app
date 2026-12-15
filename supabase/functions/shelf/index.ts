@@ -628,6 +628,11 @@ async function handle(req: Request): Promise<Response> {
     scheduler = typeof kept?.value === "string" && kept.value.length > 0 && kept.value === offered;
   }
   if (!asker?.user && !scheduler) return json({ error: "Sign in to use Pliny." }, 401);
+  // Anyone can sign up on the web to listen. Only people let in may use the app's side, where stories are made.
+  if (asker?.user) {
+    const { data: let_in } = await service.from("access").select("full_access").eq("user_id", asker.user.id).maybeSingle();
+    if (let_in?.full_access !== true) return json({ error: "Pliny is invite only for now. You are on the waitlist." }, 403);
+  }
   if (asker?.user) {
     Object.assign(who.getStore() ?? {}, {
       user_id: asker.user.id,
@@ -647,6 +652,8 @@ async function handle(req: Request): Promise<Response> {
   if (scheduler) {
     // The scheduler may only think up ideas, and only for a named person.
     if (body.action !== "propose" || !isId(body.as_user)) return json({ error: "Not allowed." }, 401);
+    const { data: let_in } = await service.from("access").select("full_access").eq("user_id", body.as_user).maybeSingle();
+    if (let_in?.full_access !== true) return json({ error: "Not allowed." }, 403);
     Object.assign(who.getStore() ?? {}, { user_id: body.as_user, client: service, reserve: true, fill: body.fill === true });
   }
 

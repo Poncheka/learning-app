@@ -538,6 +538,13 @@ const OWN = new Set(["interests", "signals", "lessons", "segments", "dismissals"
 /** The database as the signed-in person sees it, or as the server sees it when nobody is signed in. */
 const mine = (): any => (who.getStore() as any)?.client ?? service;
 const me = (): string | null => ((who.getStore() as any)?.user_id as string | undefined) ?? null;
+
+/** Whether stories may be made for this person. Anyone can sign up on the web to listen; only people let in get stories of their own. */
+async function fullAccess(userId: string | null): Promise<boolean> {
+  if (!userId) return false;
+  const { data } = await service.from("access").select("full_access").eq("user_id", userId).maybeSingle();
+  return data?.full_access === true;
+}
 const db = {
   from: (table: string) => (OWN.has(table) ? mine() : service).from(table),
   storage: service.storage,
@@ -1938,6 +1945,10 @@ async function tick() {
   // Anyone who has asked for a story in Explore is served, however long since they last listened.
   const { data: asking } = await service.from("topics").select("proposed_for").eq("status", "proposed").not("queued_at", "is", null).limit(200);
   for (const t of asking ?? []) if (t.proposed_for) ids.add(t.proposed_for);
+  // Stories are only ever made for people with full access, however they came to be on this list.
+  const { data: allowed } = await service.from("access").select("user_id").eq("full_access", true).limit(5000);
+  const may = new Set<string>((allowed ?? []).map((r: any) => r.user_id));
+  for (const id of [...ids]) if (!may.has(id)) ids.delete(id);
   const think = (id: string, fill: boolean) =>
     fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/shelf`, {
       method: "POST",
@@ -2856,6 +2867,7 @@ async function handle(req: Request): Promise<Response> {
       return json({ ok: true });
     }
     if (!me()) throw new Problem(401, "Sign in to use Pliny.");
+    if (!(await fullAccess(me()))) throw new Problem(403, "Pliny is invite only for now. You are on the waitlist.");
     if (body.action === "topics") return json(await listTopics());
     if (body.action === "lessons") return json(await listLessons());
     if (body.action === "interests") return json(await listInterests());

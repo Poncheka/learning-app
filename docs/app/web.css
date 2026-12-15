@@ -164,6 +164,41 @@ body.own .bar{display:none}
 .toast{position:fixed;left:50%;bottom:calc(var(--tabs) + var(--bar) + 20px);transform:translateX(-50%);z-index:70;background:var(--ink);color:var(--paper);padding:12px 18px;border-radius:24px;font-size:14px;font-weight:600;max-width:calc(100vw - 32px)}
 
 /* ---------- desktop: the tab bar becomes a sidebar, the mini player a bar along the bottom ---------- */
+/* ---------- accounts ---------- */
+.auth .who{display:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--soft)}
+.sheet{position:fixed;inset:0;z-index:80;background:rgba(23,25,27,.55);display:flex;align-items:flex-end;justify-content:center}
+.sheet .in{position:relative;width:100%;max-width:440px;background:var(--paper);border:1.5px solid var(--ink);padding:28px 24px max(env(safe-area-inset-bottom),24px);display:flex;flex-direction:column;gap:14px}
+.sheet .x{position:absolute;right:14px;top:14px}
+.sheet h2{margin:0;font-size:40px;line-height:1;font-weight:400;padding-right:50px}
+.sheet .why{margin:0;font-size:15px;line-height:1.45;color:#3A3D40}
+.sheet input{height:52px;border:1.5px solid var(--ink);border-radius:26px;background:var(--white);padding:0 20px;font:inherit;font-size:16px;outline-offset:2px}
+.sheet .pill{height:52px;border-radius:26px;justify-content:center;font-size:16px}
+.sheet .pill[disabled]{opacity:.6}
+.sheet .err{margin:0;font-size:14px;color:#B3261E}
+/* ---------- Library, signed in ---------- */
+.mine{display:flex;flex-direction:column;gap:16px}
+.mine .head{align-items:flex-end;gap:12px;flex-wrap:wrap}
+.toggle{display:inline-flex;border:1.5px solid var(--ink);border-radius:22px;overflow:hidden;background:var(--white);flex:none}
+.toggle button{height:40px;padding:0 16px;border:0;background:none;font:inherit;font-size:14px;font-weight:600}
+.toggle button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.rows{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.row-story{display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--line);text-decoration:none}
+.row-story .thumb{width:56px;height:56px;flex:none;border:1.5px solid var(--ink);overflow:hidden}
+.row-story .thumb svg{display:block;width:100%;height:100%}
+.row-story .txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.row-story .title{font-size:16px;line-height:1.05;letter-spacing:-.4px;text-transform:uppercase}
+.row-story .meta{font-size:12px;color:var(--soft)}
+.row-story.on .title{color:var(--red)}
+.row-story .liked{flex:none;color:var(--ink)}
+.shelves{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.shelf{background:var(--white);border:1.5px solid var(--ink);padding:18px 14px 14px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;font:inherit}
+.shelf .title{font-size:18px;line-height:1;letter-spacing:-.5px;text-transform:uppercase}
+.shelf .meta{font-size:12px;color:var(--soft)}
+.stack.small{width:132px;height:96px;margin:0 auto 10px;align-self:center}
+.stack.small span{width:80px;height:80px}
+.stack.small span:nth-child(2){left:0;top:12px}
+.stack.small span:nth-child(3){left:52px;top:12px}
+.stack.small span:nth-child(1){left:26px;top:0;box-shadow:4px 4px 0 var(--ink)}
 @media (min-width:900px){
   body{--tabs:0px}
   .tabs{display:none}
@@ -207,13 +242,16 @@ body.own .bar{display:none}
   .find{max-width:none}
   .find .search{max-width:420px}
   .find #play-all{margin-left:auto}
+  .sheet{align-items:center}
+  .auth .who{display:block}
+  .shelves{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
   .gate h1{font-size:52px}
   .gate p{font-size:17px}
-  .stack{width:246px;height:174px}
-  .stack span{width:150px;height:150px}
-  .stack span:nth-child(2){top:24px}
-  .stack span:nth-child(3){left:96px;top:24px}
-  .stack span:nth-child(1){left:48px}
+  .gate .stack{width:246px;height:174px}
+  .gate .stack span{width:150px;height:150px}
+  .gate .stack span:nth-child(2){top:24px}
+  .gate .stack span:nth-child(3){left:96px;top:24px}
+  .gate .stack span:nth-child(1){left:48px}
   .done .disc{right:-40px}
 }
 @media (min-width:900px) and (max-width:1180px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
