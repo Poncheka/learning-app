@@ -1737,10 +1737,24 @@ function describeTopic(topic: any) {
 }
 
 /** Prepared topics that have never been started. Once a topic is played it lives in the Library. */
+// Every column of a story except its four big planning ones (story, outline, source_notes, review). A list of
+// stories is read many times a minute, and those four are most of a story's size. A new column on topics that a
+// list needs must be added here.
+const TOPIC_LIGHT = "id, asked, title, hook, interest_id, status, sources, opening_script, opening_summary, error, proposed_at, prepared_at, angle, tag, stage, proposed_for, queued_at, starter, opening_audio_path, opening_voice, opening_voice_model, opening_shape, opening_seconds, slug, origin, candidate_page_id, card, prompt_version, batch_id, cover, public_lesson_id";
+
+/** Fills in planning columns for the few stories about to be shown. The rows are changed in place. */
+async function withPlans(rows: any[], columns: string): Promise<any[]> {
+  if (rows.length === 0) return rows;
+  const { data } = await service.from("topics").select(`id, ${columns}`).in("id", rows.map((r: any) => r.id));
+  const byId = new Map((data ?? []).map((d: any) => [d.id, d]));
+  for (const r of rows) Object.assign(r, byId.get(r.id) ?? {});
+  return rows;
+}
+
 async function unplayedTopics(): Promise<any[]> {
   // Stories are shared, but which ones a person has played or swiped away is their own. Read
   // as that person, the lessons and dismissals that come back are only theirs.
-  const { data } = await mine().from("topics").select("*, lessons(id, user_id, heard_position), dismissals(topic_id, user_id)").eq("status", "ready").order("prepared_at", { ascending: false }).limit(300);
+  const { data } = await mine().from("topics").select(`${TOPIC_LIGHT}, lessons(id, user_id, heard_position), dismissals(topic_id, user_id)`).eq("status", "ready").order("prepared_at", { ascending: false }).limit(300);
   // The scheduled job reads on a person's behalf without their pass, so "theirs" is also checked here by name.
   const theirs = (rows: any[] | null) => (rows ?? []).filter((r: any) => !me() || r.user_id === me());
   // A start that never reached sound leaves a lesson nobody heard. That story is still waiting to be heard.
@@ -1830,13 +1844,15 @@ async function openingStep(): Promise<boolean> {
 
 async function listTopics() {
   const all = await unplayedTopics();
-  const topics = all.slice(0, 6).map(describeTopic);
+  // The six on the page get their whole plan. The list read them without it.
+  const topics = (await withPlans(all.slice(0, 6), "story, outline, source_notes, review")).map(describeTopic);
   if (!me()) return { topics };
   // Their own finished stories that did not fit on the page. They move up as the ones showing are played or swiped away.
   const waiting = all.slice(6).filter((t: any) => t._rank === 0);
   const more = waiting.length;
   // The same stories, for the Queue list on Listen, without the heavy planning notes a list has no use for.
-  const rest = waiting.slice(0, 40).map((t: any) => {
+  // These need their outline and notes for the chapter count and length, but not the story or its review.
+  const rest = (await withPlans(waiting.slice(0, 40), "outline, source_notes")).map((t: any) => {
     const { story: _story, review: _review, sources: _sources, ...light } = describeTopic(t) as any;
     return light;
   });

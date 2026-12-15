@@ -148,7 +148,8 @@ footer nav{display:flex;gap:20px;font-size:14px;font-weight:500}
   :root{--pad:20px}
   .nav{height:72px}
   .logo{font-size:30px}
-  .nav-links a:not(.pill){display:none}
+  .nav-links a:not(.pill):not(.keep){display:none}
+  .nav-links{gap:20px}
   .hero{padding-top:8px;padding-bottom:56px}
   .hero-ring{display:none}
   .h1a{font-size:48px;letter-spacing:-2.2px}
@@ -188,6 +189,7 @@ footer nav{display:flex;gap:20px;font-size:14px;font-weight:500}
   <nav class="nav-links" aria-label="Sections">
     <a href="#how">How it works</a>
     <a href="#topics">Topics</a>
+    <a href="/listen/" class="keep">Listen</a>
     <a href="#join" class="pill">Join waitlist</a>
   </nav>
 </header>

@@ -7,17 +7,19 @@ import { AbsoluteFill, Audio, Easing, Sequence, interpolate, staticFile, useCurr
 import { GROTESK, INK, INTER, SERIF, YELLOW, artOf, textOf, useFonts, type Story, type Word } from './parts';
 import { Cover } from './Cover';
 
-export const TEMPLATE = 'v5';
+export const TEMPLATE = 'v6';
 export const FPS = 30;
 const STING_SKIP = 0.33; // silence at the head of the sting's file
 const CLIFF = 2.3;  // after the last word the sting plays, then the end card swipes up
 const SWIPE = 0.45; // how long the end card takes to arrive
 const HOLD = 4;     // how long the end card holds once it has arrived
-// The video opens on its cover: the hook, set big, held for a moment while the voice begins, then it slides away
-// to the narration. Instagram takes its thumbnail from the first frame, so the grid shows the hook.
-const COVER_HOLD = 1.2, COVER_LEAVE = 0.22;
+// The video opens on its cover: the hook, set big, held long enough to read while the sting plays. Then it slides
+// away and the voice begins with the animated text. Instagram takes its thumbnail from the first frame, so the
+// grid shows the hook.
+export const LEAD = 2.4;
+const COVER_LEAVE = 0.22;
 const f = (seconds: number) => Math.round(seconds * FPS);
-export const reelFrames = (story: Story) => f(story.duration_ms / 1000 + CLIFF + SWIPE + HOLD);
+export const reelFrames = (story: Story) => f(LEAD + story.duration_ms / 1000 + CLIFF + SWIPE + HOLD);
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 
 // The text block: bottom left, inside the side margins, its last row always on the same line.
@@ -142,9 +144,10 @@ const EndCard: React.FC<{ story: Story }> = ({ story }) => {
 
 export const Reel: React.FC<{ story: Story }> = ({ story }) => {
   const frame = useCurrentFrame();
-  const t = frame / FPS, ms = t * 1000;
+  // t is the video's clock. ms is the story's: it starts when the cover has been read and the voice begins.
+  const t = frame / FPS, ms = (t - LEAD) * 1000;
   const voice = story.duration_ms / 1000;
-  const cliffAt = voice, endAt = cliffAt + CLIFF;
+  const cliffAt = LEAD + voice, endAt = cliffAt + CLIFF;
   const ready = useFonts();
   const bg = artOf(story).bg, fg = textOf(story), mark = markOf(story);
   const chunks = React.useMemo(() => (ready ? chunksOf(story.words) : []), [ready, story.words]);
@@ -160,16 +163,18 @@ export const Reel: React.FC<{ story: Story }> = ({ story }) => {
   const rise = at === 0 ? 0 : interpolate(since, [0, 140], [34, 0], { ...clamp, easing: Easing.out(Easing.cubic) });
   const show = at === 0 ? 1 : interpolate(since, [0, 90], [0, 1], clamp);
   const wash = interpolate(t, [cliffAt, cliffAt + 0.4], [0, 0.35], clamp);
-  const progress = interpolate(t, [0, cliffAt], [0, 100], clamp);
+  const progress = interpolate(t, [LEAD, cliffAt], [0, 100], clamp);
   // A slow push-in on the artwork alone: 100% to 112% across the story.
   const push = interpolate(t, [0, endAt], [1, 1.12], clamp);
   let n = 0;
 
   return (
     <AbsoluteFill style={{ background: bg, fontFamily: INTER, color: fg }}>
-      {story.audio ? <Sequence from={0} durationInFrames={f(voice) + 2}><Audio src={staticFile(story.audio)} /></Sequence> : null}
+      {/* The sting under the cover, fading as the voice comes in. */}
+      <Sequence from={0} durationInFrames={f(LEAD + 0.4)}><Audio src={staticFile('audio/sting.mp3')} startFrom={f(STING_SKIP)} volume={(fr) => interpolate(fr, [f(LEAD - 0.5), f(LEAD + 0.35)], [0.85, 0], clamp)} /></Sequence>
+      {story.audio ? <Sequence from={f(LEAD)} durationInFrames={f(voice) + 2}><Audio src={staticFile(story.audio)} /></Sequence> : null}
       {/* A soft hit as the first word lands. */}
-      <Sequence from={0} durationInFrames={f(0.5)}><Audio src={staticFile('audio/hit.wav')} volume={0.7} /></Sequence>
+      <Sequence from={f(LEAD)} durationInFrames={f(0.5)}><Audio src={staticFile('audio/hit.wav')} volume={0.7} /></Sequence>
       {/* The story stops on its last word and the sting answers it, the same one the app plays. */}
       <Sequence from={f(cliffAt + 0.1)} durationInFrames={f(4.6)}><Audio src={staticFile('audio/sting.mp3')} startFrom={f(STING_SKIP)} volume={0.9} /></Sequence>
       {t < endAt + SWIPE ? (
@@ -200,8 +205,8 @@ export const Reel: React.FC<{ story: Story }> = ({ story }) => {
           <EndCard story={story} />
         </AbsoluteFill>
       ) : null}
-      {t < COVER_HOLD + COVER_LEAVE ? (
-        <AbsoluteFill style={{ transform: `translateY(${interpolate(t, [COVER_HOLD, COVER_HOLD + COVER_LEAVE], [0, -1920], { ...clamp, easing: Easing.in(Easing.cubic) })}px)` }}>
+      {t < LEAD + COVER_LEAVE ? (
+        <AbsoluteFill style={{ transform: `translateY(${interpolate(t, [LEAD, LEAD + COVER_LEAVE], [0, -1920], { ...clamp, easing: Easing.in(Easing.cubic) })}px)` }}>
           <Cover story={story} />
         </AbsoluteFill>
       ) : null}
