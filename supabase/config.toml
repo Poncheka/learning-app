@@ -30,3 +30,7 @@ verify_jwt = false
 # The public list behind itspliny.com/watch. Read only.
 [functions.watch]
 verify_jwt = false
+
+# The public story list behind the web app, and its anonymous likes. Read only apart from counting.
+[functions.web]
+verify_jwt = false

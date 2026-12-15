@@ -6,6 +6,7 @@ import React from 'react';
 import { AbsoluteFill, Audio, Easing, Sequence, interpolate, staticFile, useCurrentFrame } from 'remotion';
 import { GROTESK, INK, INTER, SERIF, YELLOW, artOf, textOf, useFonts, type Story, type Word } from './parts';
 import { Cover } from './Cover';
+import { Directed, timeBeats } from './Directed';
 
 export const TEMPLATE = 'v6';
 export const FPS = 30;
@@ -23,10 +24,11 @@ export const reelFrames = (story: Story) => f(LEAD + story.duration_ms / 1000 + 
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 
 // The text block: bottom left, inside the side margins, its last row always on the same line.
-const LEFT = 72, WIDTH = 936, TEXT_TOP = 850, TEXT_HEIGHT = 600;
+const LEFT = 72, WIDTH = 936, TEXT_TOP = 810, TEXT_HEIGHT = 600;
 const BODY = 140, MAX_ROWS = 4; // every chunk after the opening is set at this size, four rows at most
-// The artwork's window: the top right, about a third of the frame, under the top bar.
-const ART_TOP = 320, ART_SIZE = 530;
+// The artwork sits in the frame's top right corner and runs off its edges, as it does on the app's cards. It is
+// never cut off in mid-air: only the frame itself crops it.
+const ART_TOP = 0, ART_SIZE = 760;
 
 let pen: CanvasRenderingContext2D | null = null;
 /** How wide a piece of text sets in Space Grotesk Bold at a size. Only right once the fonts are in. */
@@ -97,24 +99,21 @@ export const markOf = (story: Story) => (artOf(story).bg.toUpperCase() === YELLO
 
 /** The card's artwork in the top right, cut by the frame's right edge as it is on the card. scale pushes in on the art alone. */
 export const CardArt: React.FC<{ story: Story; top?: number; size?: number; scale?: number }> = ({ story, top = ART_TOP, size = ART_SIZE, scale = 1 }) => (
-  <div style={{ position: 'absolute', right: 0, top, width: size, height: size, overflow: 'hidden' }}>
-    <svg width={size} height={size} viewBox="384 0 300 300" style={{ display: 'block', transform: `scale(${scale})`, transformOrigin: '100% 0%' }} dangerouslySetInnerHTML={{ __html: artOf(story).inner }} />
+  <div style={{ position: 'absolute', right: 0, top, width: size, height: size }}>
+    <svg width={size} height={size} viewBox="384 0 300 300" style={{ display: 'block', overflow: 'visible', transform: `scale(${scale})`, transformOrigin: '100% 0%' }} dangerouslySetInnerHTML={{ __html: artOf(story).inner }} />
   </div>
 );
 
-/** The top bar: the name, the interest, and how far through the story is. All in the card's text color. */
+/** The name at the top left, and under the text how far through the story is. All in the card's text color. */
 const TopBar: React.FC<{ story: Story; progress?: number }> = ({ story, progress }) => {
   const fg = textOf(story);
   return (
     <>
-      <div style={{ position: 'absolute', left: LEFT, top: 196, width: WIDTH, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ fontFamily: GROTESK, fontWeight: 700, fontSize: 40, letterSpacing: -1.5, color: fg }}>pliny.</span>
-        {story.tag ? <span style={{ height: 48, boxSizing: 'border-box', padding: '0 18px', border: `3px solid ${fg}`, borderRadius: 24, fontFamily: GROTESK, fontWeight: 700, fontSize: 24, letterSpacing: 3, textTransform: 'uppercase', color: fg, display: 'flex', alignItems: 'center' }}>{story.tag}</span> : null}
-      </div>
+      <span style={{ position: 'absolute', left: LEFT, top: 196, fontFamily: GROTESK, fontWeight: 700, fontSize: 48, letterSpacing: -1.5, color: fg }}>pliny.</span>
       {progress != null ? (
-        <div style={{ position: 'absolute', left: LEFT, top: 276, width: WIDTH, height: 10, borderRadius: 5, background: fg === INK ? 'rgba(23,25,27,0.2)' : 'rgba(247,247,244,0.28)' }}>
+        <div style={{ position: 'absolute', left: LEFT, top: TEXT_TOP + TEXT_HEIGHT + 34, width: WIDTH, height: 10, borderRadius: 5, background: fg === INK ? 'rgba(23,25,27,0.2)' : 'rgba(247,247,244,0.28)' }}>
           <div style={{ width: `${progress}%`, height: 10, borderRadius: 5, background: fg }} />
-          <span style={{ position: 'absolute', right: -6, top: -7, width: 24, height: 24, borderRadius: 12, background: YELLOW, border: `3px solid ${INK}`, boxSizing: 'border-box' }} />
+          <span style={{ position: 'absolute', left: `calc(${progress}% - 12px)`, top: -7, width: 24, height: 24, borderRadius: 12, background: YELLOW, border: `3px solid ${INK}`, boxSizing: 'border-box' }} />
         </div>
       ) : null}
     </>
@@ -151,6 +150,8 @@ export const Reel: React.FC<{ story: Story }> = ({ story }) => {
   const ready = useFonts();
   const bg = artOf(story).bg, fg = textOf(story), mark = markOf(story);
   const chunks = React.useMemo(() => (ready ? chunksOf(story.words) : []), [ready, story.words]);
+  // A beat sheet whose words cannot all be found in the narration is not played: the Reel falls back to its plain cut.
+  const timed = React.useMemo(() => (story.beats?.length ? timeBeats(story.beats, story.words) : null), [story.beats, story.words]);
   if (!ready) return <AbsoluteFill style={{ background: bg }} />;
 
   // The chunk on screen is the last one whose first word is about to be said. It stays up through any pause after it.
@@ -177,7 +178,9 @@ export const Reel: React.FC<{ story: Story }> = ({ story }) => {
       <Sequence from={f(LEAD)} durationInFrames={f(0.5)}><Audio src={staticFile('audio/hit.wav')} volume={0.7} /></Sequence>
       {/* The story stops on its last word and the sting answers it, the same one the app plays. */}
       <Sequence from={f(cliffAt + 0.1)} durationInFrames={f(4.6)}><Audio src={staticFile('audio/sting.mp3')} startFrom={f(STING_SKIP)} volume={0.9} /></Sequence>
-      {t < endAt + SWIPE ? (
+      {/* A story with a beat sheet plays the directed cut: one line and one picture a beat. */}
+      {timed && t < endAt + SWIPE ? <Directed beats={timed} t={ms / 1000} progress={progress} before={<AbsoluteFill style={{ transform: `scale(${interpolate(t, [0, LEAD], [1, 1.04], clamp)})` }}><Cover story={story} /></AbsoluteFill>} /> : null}
+      {!timed && t < endAt + SWIPE ? (
         <>
           <CardArt story={story} scale={push} />
           <TopBar story={story} progress={progress} />
@@ -196,18 +199,19 @@ export const Reel: React.FC<{ story: Story }> = ({ story }) => {
             </div>
           ) : null}
           {/* The title stays on screen the whole way, as the small serif line under the text. */}
-          <div style={{ position: 'absolute', left: LEFT, top: TEXT_TOP + TEXT_HEIGHT + 34, width: WIDTH, fontFamily: SERIF, fontSize: 60, lineHeight: 1.04, letterSpacing: -1 }}>{story.title}</div>
+          <div style={{ position: 'absolute', left: LEFT, top: TEXT_TOP + TEXT_HEIGHT + 72, width: WIDTH, fontFamily: SERIF, fontSize: 60, lineHeight: 1.04, letterSpacing: -1 }}>{story.title}</div>
           {wash > 0 ? <AbsoluteFill style={{ background: `rgba(23,25,27,${wash})` }} /> : null}
         </>
       ) : null}
       {t >= endAt ? (
         <AbsoluteFill style={{ transform: `translateY(${interpolate(t, [endAt, endAt + SWIPE], [1920, 0], { ...clamp, easing: Easing.out(Easing.cubic) })}px)` }}>
-          <EndCard story={story} />
+          <AbsoluteFill style={{ background: bg }} />
+          <AbsoluteFill style={{ transform: `scale(${interpolate(t, [endAt, endAt + SWIPE + HOLD], [1, 1.05], clamp)})` }}><EndCard story={story} /></AbsoluteFill>
         </AbsoluteFill>
       ) : null}
-      {t < LEAD + COVER_LEAVE ? (
+      {!timed && t < LEAD + COVER_LEAVE ? (
         <AbsoluteFill style={{ transform: `translateY(${interpolate(t, [LEAD, LEAD + COVER_LEAVE], [0, -1920], { ...clamp, easing: Easing.in(Easing.cubic) })}px)` }}>
-          <Cover story={story} />
+          <AbsoluteFill style={{ transform: `scale(${interpolate(t, [0, LEAD], [1, 1.04], clamp)})` }}><Cover story={story} /></AbsoluteFill>
         </AbsoluteFill>
       ) : null}
     </AbsoluteFill>

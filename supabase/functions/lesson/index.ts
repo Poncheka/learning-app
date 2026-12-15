@@ -869,7 +869,8 @@ async function speech(text: string, voice: string, direction: string): Promise<R
   if (isEleven(voice)) {
     // ElevenLabs takes no written direction. The voice itself carries the manner.
     const id = (await elevenVoices()).find((v) => v.name === voice)?.id ?? ELEVEN_VOICE_ID;
-    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${id}/stream?output_format=mp3_44100_128`, {
+    // 64 kbps mono: speech sounds the same as at 128, and every file is half the size to store and to send.
+    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${id}/stream?output_format=mp3_44100_64`, {
       method: "POST",
       headers: { "xi-api-key": ELEVEN_KEY, "Content-Type": "application/json" },
       body: JSON.stringify({ text, model_id: await setting("eleven_model", ELEVEN_MODEL) }),
@@ -1286,9 +1287,11 @@ async function writeChapter(o: {
         "Where a claim rests on one account, say whose account it is in the second sentence, and keep the first " +
         "sentence true as written, for example with 'reportedly' placed after the subject. " +
         "Then just enough to follow it, then the discovery, " +
-        "told in full, so that this minute is worth hearing even if the listener stops here. End naturally, on the " +
-        "discovery or on a line that leaves the listener wanting the next part. Do not read out the story's central " +
-        "question, do not explain what later chapters will tell, and do not list what is coming."
+        "told in full, so that this minute is worth hearing even if the listener stops here. The last sentence of " +
+        "the opening is a question: the story's central question, asked once, in plain words a listener would use, " +
+        "and specific to this story (name the people or the thing, never 'So what really happened?'). It must be a " +
+        "question the rest of the story answers, and nothing comes after it. Do not explain what later chapters " +
+        "will tell, and do not list what is coming."
       : o.role === "last"
         ? "This is the last chapter. Answer the central question. The final one to three sentences are the strongest " +
           "supported conclusion of the whole story, tied back to the opening where that fits, and no secondary fact " +
@@ -1889,7 +1892,7 @@ const SIDE_BY_SIDE = 3;
 const IDEAS_KEPT = 20;
 const IDEAS_REFILL_BELOW = 10;
 // How many of a person's queued stories may be made or waiting unheard at once, and how many are made in a day.
-const QUEUE_WAITING = 3;
+const QUEUE_WAITING = 5;
 const QUEUE_PER_DAY = 10;
 
 /**
@@ -2477,6 +2480,8 @@ async function describe(segment: any) {
     title: segment.title,
     target_minutes: segment.target_minutes,
     status: segment.status,
+    // Who read it, so the player can set that narrator's pace.
+    voice: segment.voice ?? null,
     error: segment.error,
     script: segment.script,
     review: segment.review ?? null,

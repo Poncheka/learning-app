@@ -3,9 +3,11 @@
 import React from 'react';
 import { continueRender, delayRender, staticFile } from 'remotion';
 import stock from './stock.json';
+import { coverArt, type Cover } from './cover';
+import type { Beat } from './Directed';
 
 export type Word = { text: string; start: number; end: number; para_end?: boolean };
-export type Story = { slug: string; title: string; tag: string | null; art: number; sources?: string; audio: string; duration_ms: number; words: Word[]; /** How the Reel opens: 'classic' holds the title over the sting, 'cold' starts on the voice at frame 0. */ open?: 'classic' | 'cold'; hook?: string };
+export type Story = { slug: string; title: string; tag: string | null; art: number; /** The story's own artwork, when it has one. Without it the stock background numbered `art` is shown. */ cover?: Cover | null; /** The director's beat sheet. With one, the Reel plays the directed cut: one short line and one picture a beat. */ beats?: Beat[]; sources?: string; audio: string; duration_ms: number; words: Word[]; /** How the Reel opens: 'classic' holds the title over the sting, 'cold' starts on the voice at frame 0. */ open?: 'classic' | 'cold'; hook?: string };
 
 export const INK = '#17191B', PAPER = '#F7F7F4', YELLOW = '#EFFF00';
 export const SERIF = "'Instrument Serif', serif", GROTESK = "'Space Grotesk', sans-serif", INTER = 'Inter, system-ui, sans-serif';
@@ -48,8 +50,9 @@ export function wrapTitle(title: string, size: number, max: number, spacing = -1
 // The text color each of the thirty card backgrounds carries in the app, in the same order as the artwork.
 const CARD_TEXT: string[] = ["#17191B","#17191B","#F7F7F4","#17191B","#F7F7F4","#17191B","#17191B","#F7F7F4","#17191B","#F7F7F4","#17191B","#17191B","#F7F7F4","#17191B","#17191B","#17191B","#F7F7F4","#17191B","#F7F7F4","#17191B","#17191B","#F7F7F4","#17191B","#F7F7F4","#17191B","#17191B","#17191B","#17191B","#F7F7F4","#17191B"];
 /** The color text takes on a story's card: ink on most, paper on the blue, black and two of the vermilion cards. */
-export const textOf = (story: Story) => CARD_TEXT[story.art % 30];
-export const artOf = (story: Story) => (stock as { bg: string; inner: string }[])[story.art % 30];
+export const textOf = (story: Story) => coverArt(story.cover)?.text ?? CARD_TEXT[story.art % 30];
+/** The artwork a story shows: its own cover when it has one that can be drawn, otherwise its stock background. */
+export const artOf = (story: Story): { bg: string; inner: string } => coverArt(story.cover) ?? (stock as { bg: string; inner: string }[])[story.art % 30];
 /** Text that sits straight on the artwork's background color: paper on ink and blue, ink on the rest. */
 export const onBackground = (bg: string) => (['#17191B', '#2447FF'].includes(bg.toUpperCase()) ? PAPER : INK);
 

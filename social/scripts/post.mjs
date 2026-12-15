@@ -41,7 +41,7 @@ if (story.skip > 0 && timed.words[story.skip]) {
   timed.words[0].text = timed.words[0].text.charAt(0).toUpperCase() + timed.words[0].text.slice(1);
   timed.duration_ms -= from;
 }
-const data = { slug: story.slug, title: story.title, tag: story.tag, art: story.art, sources: story.sources ?? undefined, hook: story.hook || undefined, audio: `audio/${story.slug}.mp3`, duration_ms: timed.duration_ms, words: timed.words };
+const data = { slug: story.slug, title: story.title, tag: story.tag, art: story.art, cover: story.cover ?? undefined, sources: story.sources ?? undefined, hook: story.hook || undefined, audio: `audio/${story.slug}.mp3`, duration_ms: timed.duration_ms, words: timed.words };
 writeFileSync(`data/${story.slug}.json`, JSON.stringify(data));
 
 const open = process.env.OPEN === 'classic' ? 'classic' : 'cold';
@@ -57,7 +57,7 @@ const thumb = 0;
 // PUBLISH=0 files drafts instead, for trying something without posting it.
 const publish = process.env.PUBLISH !== '0';
 // The template version, kept in step with TEMPLATE in src/Reel.tsx.
-const sent = { action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish, template: 'v6' };
+const sent = { action: 'rendered', post_id: story.post_id, thumb_ms: thumb, turn_ms: timed.duration_ms, publish, template: 'v7' };
 // The Reel and the Short are filed first, so they go out even if the longer video runs out of time.
 // If one channel refuses the post, the other still has it, and the whole-story video is still made. The run fails at the end.
 let trouble = null;

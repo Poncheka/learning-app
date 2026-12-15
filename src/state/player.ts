@@ -29,6 +29,11 @@ const stingUri = () => stingFile.localUri ?? stingFile.uri;
 
 export const RATES = [0.8, 0.9, 1, 1.1, 1.25] as const;
 
+// A narrator who reads a little fast is played a little slower, with the pitch kept. The listener's
+// own speed is applied on top of this, so 1x means that narrator's natural, unhurried pace.
+const PACE: Record<string, number> = { ella: 0.97 };
+const paceOf = (lesson: Lesson | null | undefined): number => PACE[lesson?.segments.find((s) => s.voice)?.voice ?? ''] ?? 1;
+
 type Phase = 'idle' | 'starting' | 'playing' | 'finished' | 'error';
 
 type PlayerState = {
@@ -358,7 +363,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
         sources: first.length > 1 ? [first[0], STING, first[1], ...(endQueued ? [STING] : [])] : first,
         updateInterval: 500,
       });
-      playlist.playbackRate = get().rate;
+      playlist.playbackRate = get().rate * paceOf(lesson);
       subscriptions = [playlist.addListener('playlistStatusUpdate', onStatus), playlist.addListener('trackChanged', onTrack)];
       showOnLockScreen(0, true);
       // Picked up part way through: the chapters up to where they were are already made, so they go
@@ -508,7 +513,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
 
     cycleRate: () => {
       const next = RATES[(RATES.indexOf(get().rate as (typeof RATES)[number]) + 1) % RATES.length];
-      if (playlist) playlist.playbackRate = next;
+      if (playlist) playlist.playbackRate = next * paceOf(get().lesson);
       set({ rate: next });
     },
 

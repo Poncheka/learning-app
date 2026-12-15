@@ -190,7 +190,7 @@ async function next() {
   await sync();
   const cap = Number(await setting("social_draft_cap", "6")) || 6;
   const [{ data: ready }, { data: done }] = await Promise.all([
-    db.from("topics").select("id, slug, title, hook, tag, sources, public_lesson_id, prepared_at").eq("status", "ready").not("public_lesson_id", "is", null).not("slug", "is", null).order("prepared_at", { ascending: false }).limit(500),
+    db.from("topics").select("id, slug, title, hook, tag, sources, cover, public_lesson_id, prepared_at").eq("status", "ready").not("public_lesson_id", "is", null).not("slug", "is", null).order("prepared_at", { ascending: false }).limit(500),
     db.from("posts").select("id, topic_id, channel, status, created_at, topics(tag)").order("created_at", { ascending: false }).limit(2000),
   ]);
   // Drafts nobody has looked at yet: past the cap, make nothing new, so they do not pile up.
@@ -237,7 +237,7 @@ async function next() {
   const wiki = (Array.isArray(pick.sources) ? pick.sources : []).every((s: any) => /wikipedia\.org/.test(String(s?.url ?? "")));
   return json({
     left: Math.max(0, open.length - (stale ? 0 : 1)),
-    story: { post_id: postId, slug: pick.slug, title: pick.title, tag: pick.tag && pick.tag !== "Off the map" ? pick.tag : null, art: artOf(pick.id), sources: wiki ? "Sources: Wikipedia" : null, skip: COPY[String(pick.slug)]?.skip_open ?? 0, hook: plain(COPY[String(pick.slug)]?.ig_hook ?? pick.hook ?? ""), script: hook.script, audio_url: audio?.signedUrl ?? null },
+    story: { post_id: postId, slug: pick.slug, title: pick.title, tag: pick.tag && pick.tag !== "Off the map" ? pick.tag : null, art: artOf(pick.id), cover: pick.cover ?? null, sources: wiki ? "Sources: Wikipedia" : null, skip: COPY[String(pick.slug)]?.skip_open ?? 0, hook: plain(COPY[String(pick.slug)]?.ig_hook ?? pick.hook ?? ""), script: hook.script, audio_url: audio?.signedUrl ?? null },
     parts,
     upload: { video: video.data?.signedUrl ?? null, cover: cover.data?.signedUrl ?? null, full: wide.data?.signedUrl ?? null },
   });

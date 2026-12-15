@@ -38,6 +38,8 @@ export type Segment = {
   shape?: string | null;
   /** How long the recording runs. */
   seconds?: number | null;
+  /** The narrator who read it, once it is recorded. */
+  voice?: string | null;
 };
 
 export type Lesson = {

@@ -50,3 +50,12 @@ for (const s of stories) {
   );
 }
 console.log(`Wrote ${stories.length} story pages, ${stories.filter((s) => s.transcript).length} with a transcript.`);
+
+// The web app (Listen, a player page for every story, topic pages). It is written under /preview until it
+// replaces the home page. If its story list cannot be read, the rest of the site is still published.
+process.env.WEB_BASE ??= '/preview';
+try {
+  await import('./build-web.mjs');
+} catch (error) {
+  console.error('The web app was not written:', error?.message ?? error);
+}
