@@ -2,7 +2,7 @@
 // the app does (src/components/storyCover.ts), so a Reel shows the artwork the story's card shows. The shapes
 // are laid out on a 300 by 300 square, which sits at x 384 to 684 of the card, as the stock backgrounds do.
 export type CoverShape = { t: string; c: string; [key: string]: any };
-export type Cover = { bg: string; shapes: CoverShape[]; shapes_full?: CoverShape[] };
+export type Cover = { bg: string; shapes: CoverShape[]; shapes_full?: CoverShape[]; /** A finished drawing on a 200 by 200 square. */ svg?: string };
 
 const PALETTE: Record<string, string> = { ink: '#17191B', vermilion: '#FF5438', yellow: '#EFFF00', blue: '#2447FF', lilac: '#8D82FF', paper: '#F7F7F4', coral: '#FF8068' };
 const SIDE = 300;
@@ -63,6 +63,10 @@ function draw(s: CoverShape): string {
 /** A cover as artwork: its background, its text color and its shapes as SVG. Nothing when it cannot be drawn. */
 export function coverArt(cover: Cover | null | undefined): { bg: string; text: string; inner: string } | undefined {
   // The full-size drawing is used when the card's was shrunk into its corner to keep clear of the title.
+  // A finished drawing is used as it is, scaled to the square the stock artwork sits in.
+  if (cover && PALETTE[cover.bg] && typeof cover.svg === 'string' && cover.svg.length > 0) {
+    return { bg: PALETTE[cover.bg], text: cover.bg === 'ink' || cover.bg === 'blue' ? PALETTE.paper : PALETTE.ink, inner: `<g transform="translate(${LEFT} 0) scale(${SIDE / 200})">${cover.svg}</g>` };
+  }
   const shapes = cover && Array.isArray(cover.shapes_full) && cover.shapes_full.length > 0 ? cover.shapes_full : cover?.shapes;
   if (!cover || !PALETTE[cover.bg] || !Array.isArray(shapes) || shapes.length === 0) return undefined;
   try {

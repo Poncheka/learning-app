@@ -50,3 +50,6 @@ Claude outputs/
 
 # Lessons made by scripts/prove-loop.mjs
 lessons/
+
+# Scratch files Claude could not delete itself
+_to_delete/

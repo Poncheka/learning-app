@@ -22,8 +22,12 @@ const stopped = (t) => { t = String(t || '').trim(); return !t || /[.?!\u2026]["
 
 // The thirty story backgrounds, the same file the story pages have always used.
 const ART = JSON.parse(readFileSync(join(out, 's', 'art.js'), 'utf8').replace(/^[\s\S]*?window\.PLINY_ART\s*=\s*/, '').replace(/;\s*$/, ''));
-/** A story's artwork, cut to the square its shapes sit in, or left wide. */
+// Each public story's own cover: a square drawing, kept in docs/covers by the story's address. A story without one wears a stock background.
+const COVERS = (() => { try { return JSON.parse(readFileSync(join(out, 'covers', 'covers.json'), 'utf8')); } catch { return {}; } })();
+const coverOf = (s) => (COVERS[s.slug] ? COVERS[s.slug].svg : undefined);
+/** A story's artwork: its own cover, or a stock background cut to the square its shapes sit in, or left wide. */
 const art = (s, wide) => {
+  if (COVERS[s.slug]) return `<svg aria-hidden="true" viewBox="0 0 200 200" preserveAspectRatio="xMidYMid slice">${COVERS[s.slug].svg}</svg>`;
   const svg = ART[s.art % ART.length].svg;
   return wide ? svg.replace('<svg ', '<svg aria-hidden="true" ') : svg.replace('viewBox="0 0 684 300"', 'viewBox="384 0 300 300"').replace(/ width="684" height="300"/, '').replace('<svg ', '<svg aria-hidden="true" ');
 };
@@ -165,9 +169,9 @@ ${s.sources.length ? `<details class="more" id="p-sources"><summary>Sources (${s
 <p class="note">Narrated with an AI voice. ${esc(sourcesNote)} Pliny writes each story from its sources.</p>
 </article>`;
   // The page carries what the player needs, so play starts without another request. The words stay in the HTML.
-  const data = { slug: s.slug, title: s.title, topic: s.topic, art: s.art, voice: s.voice, seconds: s.seconds, minutes: s.minutes, chapters: s.chapters.map((c) => ({ title: c.title, seconds: c.seconds, url: c.url })) };
+  const data = { cover: coverOf(s), slug: s.slug, title: s.title, topic: s.topic, art: s.art, voice: s.voice, seconds: s.seconds, minutes: s.minutes, chapters: s.chapters.map((c) => ({ title: c.title, seconds: c.seconds, url: c.url })) };
   write(`/s/${s.slug}`, page({
-    path: `/s/${s.slug}/`, name: 'story', title: `${s.title}. Pliny.`, description: s.hook || 'A true story from Pliny, free to hear.', image: `${ORIGIN}/s/og/${s.art}.png`, body, data,
+    path: `/s/${s.slug}/`, name: 'story', title: `${s.title}. Pliny.`, description: s.hook || 'A true story from Pliny, free to hear.', image: COVERS[s.slug] ? `${ORIGIN}/covers/${s.slug}.png` : `${ORIGIN}/s/og/${s.art}.png`, body, data,
     head: `<meta property="og:type" content="article">\n<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>\n`,
   }));
 }
@@ -188,7 +192,7 @@ mkdirSync(join(out, BASE, 'app'), { recursive: true });
 // The stylesheet and script live in docs/app. A preview gets its own copy beside its pages.
 if (BASE) for (const f of ['web.css', 'web.js']) copyFileSync(join(out, 'app', f), join(out, BASE, 'app', f));
 writeFileSync(join(out, BASE, 'app', 'catalog.json'), JSON.stringify({
-  stories: stories.map((s) => ({ id: s.id, slug: s.slug, title: s.title, topic: s.topic, art: s.art, voice: s.voice, seconds: s.seconds, minutes: s.minutes, chapters: s.chapters.map((c) => ({ title: c.title, seconds: c.seconds, url: c.url })) })),
+  stories: stories.map((s) => ({ id: s.id, cover: coverOf(s), slug: s.slug, title: s.title, topic: s.topic, art: s.art, voice: s.voice, seconds: s.seconds, minutes: s.minutes, chapters: s.chapters.map((c) => ({ title: c.title, seconds: c.seconds, url: c.url })) })),
   art: ART.map((a) => a.svg.replace('viewBox="0 0 684 300"', 'viewBox="384 0 300 300"').replace(/ width="684" height="300"/, '')),
 }));
 

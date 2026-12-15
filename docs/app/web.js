@@ -57,7 +57,11 @@
     if (!asking) asking = fetch(BASE + '/app/catalog.json?v=' + (document.body.getAttribute('data-v') || '')).then(function (r) { return r.json(); }).then(function (c) { catalog = c; return c; }).catch(function () { asking = null; return null; });
     return asking;
   }
-  function artOf(story) { return catalog && catalog.art ? catalog.art[story.art % catalog.art.length] : ''; }
+  /** A story's artwork: its own cover when it has one, otherwise a stock background. */
+  function artOf(story) {
+    if (story.cover) return '<svg viewBox="0 0 200 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' + story.cover + '</svg>';
+    return catalog && catalog.art ? catalog.art[story.art % catalog.art.length] : '';
+  }
   function storyUrl(story) { return BASE + '/s/' + story.slug + '/'; }
 
   // ---------- the player ----------
@@ -849,7 +853,7 @@
   function session() {
     if (!('mediaSession' in navigator) || !P.story) return;
     try {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: P.story.title, artist: 'Pliny', album: P.story.topic ? P.story.topic.name : 'Pliny', artwork: [{ src: location.origin + '/s/og/' + (P.story.art % 30) + '.png', sizes: '1200x630', type: 'image/png' }] });
+      navigator.mediaSession.metadata = new MediaMetadata({ title: P.story.title, artist: 'Pliny', album: P.story.topic ? P.story.topic.name : 'Pliny', artwork: [P.story.cover ? { src: location.origin + '/covers/' + P.story.slug + '.png', sizes: '1024x1024', type: 'image/png' } : { src: location.origin + '/s/og/' + (P.story.art % 30) + '.png', sizes: '1200x630', type: 'image/png' }] });
       navigator.mediaSession.setActionHandler('play', toggle);
       navigator.mediaSession.setActionHandler('pause', toggle);
       navigator.mediaSession.setActionHandler('seekbackward', function () { seek(position() - 15); });

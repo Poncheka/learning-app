@@ -7,7 +7,7 @@
 import type { CardBackground } from '@/components/cardBackgrounds';
 
 export type CoverShape = { t: string; c: string; [key: string]: any };
-export type Cover = { bg: string; shapes: CoverShape[] };
+export type Cover = { bg: string; shapes: CoverShape[]; /** A finished drawing on a 200 by 200 square, shown as it is. A story that has one uses it, and its shapes are left empty. */ svg?: string };
 
 const PALETTE: Record<string, string> = { ink: '#17191B', vermilion: '#FF5438', yellow: '#EFFF00', blue: '#2447FF', lilac: '#8D82FF', paper: '#F7F7F4', coral: '#FF8068' };
 const SIDE = 300;
@@ -71,14 +71,21 @@ const made = new Map<string, CardBackground>();
  * in which case the caller falls back to a stock background.
  */
 export function coverBackground(id: string, cover: Cover | null | undefined): CardBackground | undefined {
-  if (!cover || !PALETTE[cover.bg] || !Array.isArray(cover.shapes) || cover.shapes.length === 0) return undefined;
+  if (!cover || !PALETTE[cover.bg]) return undefined;
+  const finished = typeof cover.svg === 'string' && cover.svg.length > 0;
+  if (!finished && (!Array.isArray(cover.shapes) || cover.shapes.length === 0)) return undefined;
   const known = made.get(id);
   if (known) return known;
   try {
     const background = PALETTE[cover.bg];
     const xml =
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 684 ${SIDE}" width="684" height="${SIDE}" preserveAspectRatio="xMidYMid slice">` +
-      `<rect width="684" height="${SIDE}" fill="${background}"/><g transform="translate(${LEFT} 0)">${cover.shapes.map(draw).join('')}</g></svg>`;
+      `<rect width="684" height="${SIDE}" fill="${background}"/>` +
+      // A finished drawing is 200 square. It is scaled to the same right-hand square the shapes use, and kept inside it.
+      (finished
+        ? `<defs><clipPath id="cover-square"><rect width="200" height="200"/></clipPath></defs><g transform="translate(${LEFT} 0) scale(${SIDE / 200})" clip-path="url(#cover-square)">${cover.svg}</g>`
+        : `<g transform="translate(${LEFT} 0)">${cover.shapes.map(draw).join('')}</g>`) +
+      '</svg>';
     // Ink and blue carry paper text. Every other background carries ink, as the stock ones do.
     const drawn: CardBackground = { id: 0, background, text: cover.bg === 'ink' || cover.bg === 'blue' ? PALETTE.paper : PALETTE.ink, xml };
     made.set(id, drawn);
