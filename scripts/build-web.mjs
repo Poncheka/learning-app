@@ -6,12 +6,15 @@
 // `base` is where the app lives under the site: "" for itspliny.com itself, "/preview" while it is being tried.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 
 const out = process.argv[2] || '_site';
 const BASE = (process.argv[3] || process.env.WEB_BASE || '').replace(/\/+$/, '');
 const API = 'https://ctssexvgotcdbuvlkrou.supabase.co/functions/v1/web';
 const ORIGIN = 'https://itspliny.com';
 const LIVE = BASE === '';
+// The stylesheet and script are asked for by a name that changes whenever they do, so nobody is left on an old copy.
+const V = createHash('sha1').update(readFileSync(join(out, 'app', 'web.css'))).update(readFileSync(join(out, 'app', 'web.js'))).digest('hex').slice(0, 10);
 
 const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // A title as the app sets it on a card: closed with a full stop unless it already ends in a mark.
@@ -71,9 +74,9 @@ ${LIVE ? '' : '<meta name="robots" content="noindex">\n'}<meta property="og:site
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="${BASE}/app/web.css">
+<link rel="stylesheet" href="${BASE}/app/web.css?v=${V}">
 ${head}</head>
-<body data-page="${name}" data-base="${BASE}">
+<body data-page="${name}" data-base="${BASE}" data-v="${V}">
 <div class="shell">
 <aside class="side">
 <a class="wordmark sg" href="${BASE}/">pliny.</a>
@@ -87,7 +90,7 @@ ${body}
 </div>
 </div>
 <nav class="tabs" aria-label="Main">${[NAV[2], NAV[0], NAV[1]].map(([k, l, h, i]) => link(k, l, h, i, 24)).join('')}</nav>
-${data ? `<script type="application/json" id="story-data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>\n` : ''}<script src="${BASE}/app/web.js" defer></script>
+${data ? `<script type="application/json" id="story-data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>\n` : ''}<script src="${BASE}/app/web.js?v=${V}" defer></script>
 </body>
 </html>
 `;
@@ -118,7 +121,7 @@ write('/', page({
   path: '/', name: 'listen',
   title: 'Pliny. True, strange stories, free to hear.',
   description: `${stories.length} true, strange audio stories on history, science and the odd corners of the world. Free to hear, no sign-up.`,
-  body: `<div class="head"><div><h1 class="serif">Get lost in <em>something.</em></h1><p>True, strange stories, free to hear. No sign-up.</p></div><span class="chip-beta">Free in beta</span></div>
+  body: `<div class="head"><div><h1 class="serif">Get lost in <em>something.</em></h1><p>True, strange stories, free to hear. No sign-up.</p></div></div>
 ${finder('')}
 <div id="stories">${listing(stories)}</div>`,
   head: `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'WebSite', name: 'Pliny', url: ORIGIN + '/' })}</script>\n`,
@@ -131,7 +134,7 @@ for (const t of topics) {
     path: `/topics/${t.slug}/`, name: 'listen',
     title: `${t.name}: true stories to hear. Pliny.`,
     description: `${list.length} true audio ${list.length === 1 ? 'story' : 'stories'} about ${t.name.toLowerCase()}, free to hear: ${list.slice(0, 3).map((s) => s.title).join('; ')}.`,
-    body: `<div class="head"><div><h1 class="serif">${esc(t.name)}, <em>out loud.</em></h1><p>${list.length} true ${list.length === 1 ? 'story' : 'stories'}, free to hear. No sign-up.</p></div><span class="chip-beta">Free in beta</span></div>
+    body: `<div class="head"><div><h1 class="serif">${esc(t.name)}, <em>out loud.</em></h1><p>${list.length} true ${list.length === 1 ? 'story' : 'stories'}, free to hear. No sign-up.</p></div></div>
 ${finder(t.slug)}
 <div id="stories">${listing(list)}</div>`,
   }));
@@ -173,10 +176,11 @@ ${s.sources.length ? `<details class="more" id="p-sources"><summary>Sources (${s
 // The stack of three covers on a gate: the top stories' artwork, as in the design.
 const stack = `<div class="stack" aria-hidden="true">${stories.slice(0, 3).map((x) => `<span>${art(x)}</span>`).join('')}</div>`;
 const gate = (name, path, what, why) => write(path, page({
-  path: path + '/', name, title: `${what === 'ideas' ? 'Ideas' : 'Library'}. Pliny.`, description: why,
+  path: path + '/', name, title: `${what.charAt(0).toUpperCase() + what.slice(1)}. Pliny.`, description: why,
   body: `<section class="gate">${stack}<h1 class="serif">Log in to see <em>your ${what}.</em></h1><p>${why}</p><div class="row"><button type="button" class="pill dark" data-auth="up">Sign up</button><button type="button" class="pill" data-auth="in">Log in</button></div><a class="free" href="${BASE}/">Keep listening free, no account needed</a></section>`,
 }));
 gate('ideas', '/ideas', 'ideas', 'Ideas is where you tell us what you\u2019re into, and Pliny makes new stories about it. You need an account to use it.');
+gate('profile', '/profile', 'profile', 'Your picture, your name and your interests. You need an account to have one.');
 gate('library', '/library', 'library', 'Your library keeps every story you\u2019ve heard, on every device. You need an account to use it.');
 
 // What the app script needs to play any story, search them and choose what comes next.

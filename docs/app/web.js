@@ -26,6 +26,9 @@
     share: '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v8h14v-8"/></svg>',
     arrow: '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>',
     gear: '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>',
+    back: '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+    chevron: '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+    search: '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM20 20l-4-4"/></svg>',
     close: '<svg width="SZ" height="SZ" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   };
   function icon(name, size) { return ICON[name].replace(/SZ/g, size || 22); }
@@ -51,7 +54,7 @@
   // ---------- the stories ----------
   var catalog = null, asking = null;
   function loadCatalog() {
-    if (!asking) asking = fetch(BASE + '/app/catalog.json').then(function (r) { return r.json(); }).then(function (c) { catalog = c; return c; }).catch(function () { asking = null; return null; });
+    if (!asking) asking = fetch(BASE + '/app/catalog.json?v=' + (document.body.getAttribute('data-v') || '')).then(function (r) { return r.json(); }).then(function (c) { catalog = c; return c; }).catch(function () { asking = null; return null; });
     return asking;
   }
   function artOf(story) { return catalog && catalog.art ? catalog.art[story.art % catalog.art.length] : ''; }
@@ -483,7 +486,6 @@
     if (!b) return;
     e.preventDefault();
     var what = b.getAttribute('data-auth');
-    if (what === 'settings') return openSettings();
     if (what === 'out') { closeSheet(); var p = A.session && A.session.access; keep(null); signedOut(); if (p) fetch(SB + '/auth/v1/logout', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + p } }).catch(function () {}); toast('You are logged out.'); return; }
     openSheet(what);
   });
@@ -499,34 +501,53 @@
     else setTimeout(function () { toast('That link has expired. Ask for a new one.'); }, 400);
   })();
 
-  // ---------- settings: the picture, the interests, and the way out ----------
-  function openSettings() {
-    closeSheet();
-    sheet = document.createElement('div');
-    sheet.className = 'sheet';
-    sheet.innerHTML = '<div class="in settings"><button type="button" class="round x" aria-label="Close">' + icon('close', 20) + '</button><h2 class="serif">Your <em>account.</em></h2>' +
-      '<div class="pic"><label class="face" title="Change your picture">' + (A.avatar ? '<img src="' + esc(A.avatar) + '" alt="">' : '<span>' + esc((A.name || A.email || '?').charAt(0).toUpperCase()) + '</span>') + '<input type="file" accept="image/*" class="sr"></label><div><div class="email">' + esc(A.email) + '</div><label class="link">Change picture<input type="file" accept="image/*" class="sr"></label></div></div>' +
-      (A.full ? '<button type="button" class="pill" data-set="reset">Reset my interests</button>' : '') +
-      '<button type="button" class="pill dark" data-auth="out">Log out</button></div>';
-    document.body.appendChild(sheet);
-    sheet.addEventListener('click', function (e) {
-      if (e.target === sheet || e.target.closest('.x')) return closeSheet();
+  // ---------- your profile: the same screen as the app's. Picture, name, interests, signing out. ----------
+  /** Their picture, or the first letter of their name on a colored disc, as the app's badge shows it. */
+  function face() {
+    return A.avatar ? '<img src="' + esc(A.avatar) + '" alt="">' : '<span>' + esc(((A.name || '').trim().charAt(0) || 'P').toUpperCase()) + '</span>';
+  }
+  function paintProfile() {
+    var view = $('view');
+    if (!A.email || document.body.getAttribute('data-page') !== 'profile') return;
+    view.innerHTML = '<div class="mine profile"><div class="ptop"><a class="round" href="' + BASE + '/" aria-label="Back">' + icon('back', 22) + '</a></div>' +
+      '<h1 class="serif">Your <em>profile.</em></h1>' +
+      '<div class="pic"><span class="face">' + face() + '</span><label class="pill"><span class="lbl">Change photo</span><input type="file" accept="image/*" class="sr"></label></div>' +
+      '<p class="eyebrow">Your name</p><form class="name-row"><label class="sr" for="pf-name">Your first name</label><input id="pf-name" type="text" maxlength="40" placeholder="First name" autocomplete="given-name" value="' + esc(A.name || '') + '"><button type="submit" class="save" hidden>Save</button></form>' +
+      '<p class="hint" id="pf-hint">Friends see it when you send them a story.</p>' +
+      (A.full ? '<p class="eyebrow">Your interests</p><a class="row-link" href="' + BASE + '/ideas/">Edit interests' + icon('chevron', 20) + '</a><button type="button" class="reset" data-set="reset">Reset my interests</button>' : '') +
+      '<p class="eyebrow">Account</p><p class="account">Signed in as ' + esc(A.email) + '</p><button type="button" class="pill out" data-auth="out">Sign out</button></div>';
+    var box = view.querySelector('.profile'), input = $('pf-name'), save = box.querySelector('.save'), hint = $('pf-hint');
+    function changed() { var n = input.value.trim(); return n.length > 0 && n !== (A.name || ''); }
+    input.addEventListener('input', function () { save.hidden = !changed(); hint.textContent = 'Friends see it when you send them a story.'; });
+    box.querySelector('.name-row').addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!changed() || save.disabled) return;
+      save.disabled = true; save.textContent = 'Saving';
+      mine({ action: 'set_profile', first_name: input.value.trim() }).then(function (saved) {
+        save.disabled = false; save.textContent = 'Save';
+        if (!saved) { hint.textContent = 'That did not save. Try again.'; return; }
+        A.name = saved.first_name; save.hidden = true; hint.textContent = 'Saved.'; input.blur();
+        var badge = document.querySelector('.auth .me'); if (badge) badge.innerHTML = face();
+        box.querySelector('.face').innerHTML = face();
+      });
+    });
+    box.addEventListener('click', function (e) {
       var b = e.target.closest('[data-set=reset]');
       if (!b) return;
       if (b.getAttribute('data-sure') !== '1') { b.setAttribute('data-sure', '1'); b.textContent = 'Tap again to clear them all'; return; }
       b.disabled = true;
-      mine({ action: 'reset_interests' }).then(function (d) { closeSheet(); if (!d) return toast('That did not work. Try again.'); toast('Your interests are cleared.'); go(BASE + '/ideas/', true); });
+      mine({ action: 'reset_interests' }).then(function (d) { if (!d) { b.disabled = false; return toast('That did not work. Try again.'); } toast('Your interests are cleared.'); go(BASE + '/ideas/', true); });
     });
-    sheet.addEventListener('change', function (e) {
-      var file = e.target.files && e.target.files[0];
+    box.querySelector('input[type=file]').addEventListener('change', function (e) {
+      var file = e.target.files && e.target.files[0], label = box.querySelector('.pic .lbl');
       if (!file) return;
-      toast('Saving your picture…');
+      label.textContent = 'Uploading';
       squared(file).then(function (blob) {
         return mine({ action: 'avatar_upload' }).then(function (up) {
           if (!up || !up.url) throw new Error('no address');
           return fetch(up.url, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob }).then(function (r) { if (!r.ok) throw new Error('refused'); return mine({ action: 'set_profile', avatar_path: up.path }); });
         });
-      }).then(function (saved) { if (!saved) throw new Error('not saved'); A.avatar = saved.avatar_url; paintAccount(); openSettings(); toast('Picture saved.'); }).catch(function () { toast('The picture could not be saved.'); });
+      }).then(function (saved) { if (!saved) throw new Error('not saved'); A.avatar = saved.avatar_url; paintAccount(); }).catch(function () { label.textContent = 'Change photo'; toast('The picture did not upload. Try again.'); });
     });
   }
   /** A photo cut to a square and made small, so it loads fast everywhere it is shown. */
@@ -584,15 +605,16 @@
   }
 
   // ---------- what changes on the page for someone signed in ----------
-  var libView = store.get('libview', 'list'), libShelf = null;
+  var libView = store.get('libview', 'list'), libShelf = null, libQuery = '';
   function paintAccount() {
     var box = document.querySelector('.auth');
     if (box) box.innerHTML = A.email
-      ? '<button type="button" class="me" data-auth="settings" aria-label="Settings" title="' + esc(A.email) + '">' + (A.avatar ? '<img src="' + esc(A.avatar) + '" alt="">' : icon('gear', 20)) + '</button>'
+      ? '<a class="me" href="' + BASE + '/profile/" aria-label="Your profile" title="' + esc(A.email) + '">' + face() + '</a>'
       : '<button type="button" class="in" data-auth="in">Log in</button><button type="button" class="up" data-auth="up">Sign up</button>';
     if (!A.email) { if (document.querySelector('#view .mine')) go(location.pathname, false); return; }
     var page = document.body.getAttribute('data-page');
     if (page === 'library') loadCatalog().then(paintLibrary);
+    if (page === 'profile') paintProfile();
     if (page === 'ideas' && A.full) { loadCatalog().then(function () { return mine({ action: 'interests' }); }).then(function (d) { if (d) paintIdeas(d); }); return; }
     if (page === 'ideas' && document.querySelector('#view .gate')) {
       var g = document.querySelector('#view .gate');
@@ -607,8 +629,8 @@
     return '<div class="rows">' + rows.map(function (x) {
       var s = x.story, left = Math.max(1, Math.round((s.seconds - x.row.seconds) / 60));
       var state = x.row.finished ? 'Heard' : x.row.seconds > 5 ? left + ' min left' : s.minutes + ' min';
-      return '<a class="row-story" href="' + storyUrl(s) + '" data-story="' + s.slug + '"><span class="thumb">' + artOf(s) + '</span><span class="txt"><span class="title sg">' + esc(stopped(s.title)) + '</span><span class="meta">' + (s.topic ? esc(s.topic.name) + '. ' : '') + state + '</span></span>' + (x.row.verdict > 0 ? '<span class="liked" aria-label="Liked">' + icon('up', 18) + '</span>' : '') + '</a>';
-    }).join('') + '</div>';
+      return '<div class="row-story" data-find="' + esc((s.title + ' ' + (s.topic ? s.topic.name : '')).toLowerCase()) + '"><a class="go" href="' + storyUrl(s) + '" data-story="' + s.slug + '"><span class="thumb">' + artOf(s) + '</span><span class="txt"><span class="title sg">' + esc(stopped(s.title)) + '</span><span class="meta">' + (s.topic ? esc(s.topic.name) + '. ' : '') + state + '</span></span></a>' + (x.row.verdict > 0 ? '<span class="liked" aria-label="Liked">' + icon('up', 18) + '</span>' : '') + '<button type="button" class="round sm" data-share="' + s.slug + '" aria-label="Share ' + esc(s.title) + '">' + icon('share', 18) + '</button></div>';
+    }).join('') + '</div><p class="none" id="lib-none" hidden>No stories match that.</p>';
   }
   function paintLibrary() {
     var view = $('view');
@@ -621,7 +643,7 @@
     if (!all.length) body = '<p class="none">Nothing here yet. Play a story and it will be kept for you.</p>';
     else if (libView === 'list' || open) {
       var rows = open ? open.rows : all;
-      body = (open ? '<div class="find"><button type="button" class="pill" data-lib="back">' + icon('close', 16) + esc(open.name) + '</button><button type="button" class="pill" id="lib-play">' + icon('play', 16) + 'Play all</button><button type="button" class="pill" id="lib-shuffle">Shuffle</button></div>' : '') + libRows(rows);
+      body = '<div class="find"><label class="search">' + icon('search', 18) + '<span class="sr">Search your library</span><input type="search" id="lib-q" placeholder="Search your library" autocomplete="off" value="' + esc(libQuery) + '"></label></div>' + (open ? '<div class="find"><button type="button" class="pill" data-lib="back">' + icon('close', 16) + esc(open.name) + '</button><button type="button" class="pill" id="lib-play">' + icon('play', 16) + 'Play all</button><button type="button" class="pill" id="lib-shuffle">Shuffle</button></div>' : '') + libRows(rows);
     } else {
       body = '<div class="shelves">' + shelves.filter(function (q) { return q.rows.length || q.name === 'Everything' || q.name === 'Liked'; }).map(function (q) {
         return '<button type="button" class="shelf" data-shelf="' + esc(q.name) + '"><span class="stack small" aria-hidden="true">' + [0, 1, 2].map(function (i) { return '<span>' + (q.rows[i] ? artOf(q.rows[i].story) : '') + '</span>'; }).join('') + '</span><span class="title sg">' + esc(q.name) + '.</span><span class="meta">' + q.rows.length + (q.rows.length === 1 ? ' story' : ' stories') + '</span></button>';
@@ -629,8 +651,18 @@
     }
     view.innerHTML = '<div class="mine"><div class="head"><div><h1 class="serif">Your <em>library.</em></h1><p>Everything you have heard, here and in the app.</p></div>' +
       '<div class="toggle" role="group" aria-label="View"><button type="button" data-lib="list" aria-pressed="' + (libView === 'list') + '">List</button><button type="button" data-lib="shelves" aria-pressed="' + (libView !== 'list') + '">Playlists</button></div></div>' + body + '</div>';
+    var q = $('lib-q');
+    function narrow() {
+      libQuery = q.value;
+      var want = libQuery.trim().toLowerCase(), shown = 0;
+      view.querySelectorAll('.row-story').forEach(function (r) { var ok = !want || r.getAttribute('data-find').indexOf(want) >= 0; r.hidden = !ok; if (ok) shown++; });
+      var none = $('lib-none'); if (none) none.hidden = shown > 0;
+    }
+    if (q) { q.addEventListener('input', narrow); narrow(); }
     view.querySelector('.mine').addEventListener('click', function (e) {
       var t = e.target.closest('[data-lib]'), sh = e.target.closest('[data-shelf]');
+      var give = e.target.closest('[data-share]');
+      if (give) { var told = catalog.stories.find(function (q) { return q.slug === give.getAttribute('data-share'); }); if (told) share(told); return; }
       if (t) { var v = t.getAttribute('data-lib'); if (v === 'back') libShelf = null; else { libView = v; libShelf = null; store.set('libview', v); } return paintLibrary(); }
       if (sh) { libShelf = sh.getAttribute('data-shelf'); return paintLibrary(); }
       if (e.target.closest('#lib-play') && open && open.rows.length) start(open.rows[0].story, 0, 0, open.rows.map(function (x) { return x.story.slug; }));
@@ -666,7 +698,7 @@
     if (url.origin !== location.origin || url.pathname.indexOf(BASE + '/') !== 0 || /\.[a-z0-9]{2,5}$/i.test(url.pathname)) return;
     // Only pages of the app are swapped in place. Privacy, Terms and old pages load the usual way.
     var rest = url.pathname.slice(BASE.length);
-    if (!/^\/($|s\/|topics\/|ideas\/|library\/)/.test(rest)) return;
+    if (!/^\/($|s\/|topics\/|ideas\/|library\/|profile\/)/.test(rest)) return;
     e.preventDefault();
     // A tap anywhere on a story's card starts it playing, and opens its player.
     var card = a.closest('[data-story]');
