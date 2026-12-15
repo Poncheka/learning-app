@@ -77,7 +77,8 @@ async function catalog() {
         hook: t.hook,
         topic: topicOf(t.tag),
         art: artOf(t.id),
-        cover: t.cover && Array.isArray(t.cover.shapes) ? { bg: t.cover.bg, shapes: t.cover.shapes } : null,
+        // A story's own cover: a finished square drawing, checked when it was made.
+        cover: typeof t.cover?.svg === "string" && t.cover.svg ? { bg: t.cover.bg, svg: t.cover.svg } : null,
         voice: t.chapters[0]?.voice ?? null,
         made: t.made,
         likes: Number(t.likes) || 0,

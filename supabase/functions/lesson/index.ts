@@ -42,6 +42,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { STORY_BRIEF_TEXT } from "./house-style.ts";
 import { type Chapter, chapterLengths, fullMinutes, hasBeats, isBlueprint, keepCorrection, keepRevision, minutesOf, pickChapters, previousTelling, readingRate, revisePremise, sameSubject, tellStory, chosenTitle, isResearchGap, toldBefore, mergeShortChapters } from "./plan.ts";
 import { coverBrief, readCover } from "./cover.ts";
+import { COVER_BRIEF, coverInput, readCoverSvg } from "./cover-svg.ts";
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -49,6 +50,8 @@ const OPENAI_KEY = Deno.env.get("OPENAI_API_KEY") ?? "";
 const WRITER_MODEL = Deno.env.get("OPENAI_WRITER_MODEL") ?? "gpt-6.1-terra";
 // Naming articles to read is a small job, so it goes to the cheapest model.
 const SCOUT_MODEL = Deno.env.get("OPENAI_SCOUT_MODEL") ?? "gpt-6-luna";
+// Covers are drawn by the cheapest model, in a call of their own, so nothing about a story depends on them.
+const COVER_MODEL = Deno.env.get("OPENAI_COVER_MODEL") ?? SCOUT_MODEL;
 const VOICE_MODEL = Deno.env.get("OPENAI_VOICE_MODEL") ?? "gpt-4o-mini-tts";
 const VOICE = Deno.env.get("OPENAI_VOICE") ?? "cedar";
 const VOICES = ["alloy", "ash", "ballad", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer", "verse", "marin", "cedar"];
@@ -1930,8 +1933,43 @@ async function finishShared(): Promise<boolean> {
   return false;
 }
 
+/**
+ * Every finished story gets a cover of its own: one small model call, two stories a minute, newest first. The call
+ * is asked again once if its drawing breaks a rule, and after two tries the story keeps a stock background. A cover
+ * that exists is never drawn again. Each call is in the cost log as "drawing the cover". Setting "cover_svg" to "off" stops it.
+ */
+async function drawCovers() {
+  if (!OPENAI_KEY || (await setting("cover_svg", "on")) === "off") return;
+  const { data: due } = await service.from("topics").select("id, title, tag, opening_script, hook, cover_tries").eq("status", "ready").lt("cover_tries", 2).or("cover.is.null,cover->>svg.is.null").order("prepared_at", { ascending: false }).limit(2);
+  for (const topic of (due ?? []) as any[]) {
+    await who.run({ client: service }, async () => {
+      mark({ topic_id: topic.id });
+      // Counted before the call, so a story whose call keeps failing is not asked for forever.
+      await service.from("topics").update({ cover_tries: (topic.cover_tries ?? 0) + 1 }).eq("id", topic.id);
+      const used: Record<string, number> = {};
+      if (topic.tag) {
+        const { data: kin } = await service.from("topics").select("cover").eq("tag", topic.tag).not("cover", "is", null).limit(60);
+        for (const k of (kin ?? []) as any[]) if (typeof k.cover?.svg === "string" && k.cover.bg) used[k.cover.bg] = (used[k.cover.bg] ?? 0) + 1;
+      }
+      const first = String(topic.opening_script ?? topic.hook ?? "").split(/\n\s*\n/)[0].slice(0, 700);
+      const tag = topic.tag && topic.tag !== "Off the map" ? topic.tag : null;
+      let problem: string | undefined;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const reply = await ask("drawing the cover", COVER_MODEL, COVER_BRIEF, coverInput(topic.title, tag, first, Object.keys(used).sort((a, b) => used[b] - used[a]), problem));
+        const answer = parseJson("drawing the cover", reply, "{", "}") as any;
+        const drawn = readCoverSvg(answer?.cover_svg);
+        if ("error" in drawn) { problem = drawn.error; continue; }
+        await service.from("topics").update({ cover: { bg: drawn.bg, shapes: [], svg: drawn.svg, noun: String(answer.noun ?? "").slice(0, 80), twist: String(answer.twist ?? "").slice(0, 120), by: COVER_MODEL } }).eq("id", topic.id);
+        return;
+      }
+      console.log("cover turned down twice:", topic.title, problem);
+    }).catch((err) => console.log("drawing a cover failed:", topic.title, String(err)));
+  }
+}
+
 async function tick() {
   await finishShared().catch((err) => console.log("finishing a shared story failed:", String(err)));
+  await drawCovers().catch((err) => console.log("drawing covers failed:", String(err)));
   if ((await setting("reserve", "on")) === "off") return;
   await shapeOld().catch(() => {});
   const secret = await setting("cron_secret", "");
