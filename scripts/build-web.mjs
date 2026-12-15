@@ -188,7 +188,7 @@ mkdirSync(join(out, BASE, 'app'), { recursive: true });
 // The stylesheet and script live in docs/app. A preview gets its own copy beside its pages.
 if (BASE) for (const f of ['web.css', 'web.js']) copyFileSync(join(out, 'app', f), join(out, BASE, 'app', f));
 writeFileSync(join(out, BASE, 'app', 'catalog.json'), JSON.stringify({
-  stories: stories.map((s) => ({ slug: s.slug, title: s.title, topic: s.topic, art: s.art, voice: s.voice, seconds: s.seconds, minutes: s.minutes, chapters: s.chapters.map((c) => ({ title: c.title, seconds: c.seconds, url: c.url })) })),
+  stories: stories.map((s) => ({ id: s.id, slug: s.slug, title: s.title, topic: s.topic, art: s.art, voice: s.voice, seconds: s.seconds, minutes: s.minutes, chapters: s.chapters.map((c) => ({ title: c.title, seconds: c.seconds, url: c.url })) })),
   art: ART.map((a) => a.svg.replace('viewBox="0 0 684 300"', 'viewBox="384 0 300 300"').replace(/ width="684" height="300"/, '')),
 }));
 

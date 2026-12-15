@@ -10,6 +10,7 @@
 // POST { action: "listen", slug, seconds, finished? }     where they got to in a story.
 // POST { action: "verdict", slug, verdict: 1|0|-1 }       liked, cleared or not for me.
 // POST { action: "set_profile", first_name?, avatar_path? } / { action: "avatar_upload" }   their name and picture.
+// POST { action: "ideas" | "queue" | "dismiss_idea" | "stock" }   the app's Explore: ideas, and asking for one to be made.
 // POST { action: "interests" | "add_interests" | "remove_interest" | "reset_interests" }  only for people with full
 //      access. These are passed on to the lesson function as that person, which keeps its own rules.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
@@ -70,6 +71,7 @@ async function catalog() {
       const chapters = t.chapters.map((c: any) => ({ title: String(c.title ?? ""), seconds: Number(c.seconds) || 0, url: AUDIO + String(c.path).split("/").map(encodeURIComponent).join("/"), paragraphs: readable(c.script) }));
       const seconds = chapters.reduce((sum: number, c: any) => sum + c.seconds, 0);
       return {
+        id: t.id,
         slug: t.slug,
         title: t.title,
         hook: t.hook,
@@ -164,9 +166,9 @@ function publishableKey(): string {
   return Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 }
 
-/** Asks the lesson function something as the signed-in person. It decides what they may do. */
-async function asThem(req: Request, body: Record<string, unknown>) {
-  const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/lesson`, {
+/** Asks the app's own functions something as the signed-in person. They decide what that person may do. */
+async function asThem(req: Request, body: Record<string, unknown>, fn = "lesson") {
+  const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/${fn}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", apikey: publishableKey(), Authorization: req.headers.get("authorization") ?? "" },
     body: JSON.stringify(body),
@@ -181,7 +183,9 @@ async function account(req: Request, body: any) {
     // A first visit makes their row. Full access is only ever given by hand.
     await db.from("access").upsert({ user_id: user.id }, { onConflict: "user_id", ignoreDuplicates: true });
     const { data: let_in } = await db.from("access").select("full_access").eq("user_id", user.id).maybeSingle();
-    return json({ email: user.email, full_access: let_in?.full_access === true, library: await library(user.id), ...(await profile(user.id)) });
+    // Their interests, by name, so Listen can put stories about them first.
+    const { data: tags } = await db.from("interests").select("label").eq("user_id", user.id).eq("hidden", false);
+    return json({ email: user.email, full_access: let_in?.full_access === true, library: await library(user.id), interests: (tags ?? []).map((t: any) => t.label), ...(await profile(user.id)) });
   }
   if (body.action === "avatar_upload") {
     // Each picture gets a new name, so the old one never shows from a cache after a change.
@@ -210,6 +214,11 @@ async function account(req: Request, body: any) {
   if (body.action === "interests") return await asThem(req, { action: "interests" });
   if (body.action === "add_interests") return await asThem(req, { action: "add_interests", labels: body.labels });
   if (body.action === "remove_interest") return await asThem(req, { action: "remove_interest", id: body.id });
+  // Ideas, as the app's Explore has them: read them, ask for one to be made, or set one aside.
+  if (body.action === "ideas") return await asThem(req, { action: "ideas" }, "shelf");
+  if (body.action === "stock") return await asThem(req, { action: "stock" }, "shelf");
+  if (body.action === "queue") return await asThem(req, { action: "queue", topic_id: body.topic_id }, "shelf");
+  if (body.action === "dismiss_idea") return await asThem(req, { action: "dismiss_idea", topic_id: body.topic_id }, "shelf");
   if (body.action === "reset_interests") {
     const { data: let_in } = await db.from("access").select("full_access").eq("user_id", user.id).maybeSingle();
     if (let_in?.full_access !== true) return json({ error: "Not allowed." }, 403);

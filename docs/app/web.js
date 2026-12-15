@@ -230,8 +230,10 @@
   }
   function share(story) {
     var url = location.origin + storyUrl(story), data = { title: story.title, text: story.title, url: url };
-    if (navigator.share) return navigator.share(data).catch(function () {});
-    if (navigator.clipboard) return navigator.clipboard.writeText(url).then(function () { toast('Link copied.'); }, function () { toast(url); });
+    // On a computer the link is copied, and a note says so. On a phone the usual share sheet opens.
+    var desk = window.matchMedia('(min-width:900px)').matches || !navigator.share;
+    if (!desk) return navigator.share(data).catch(function () {});
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(url).then(function () { toast('Link copied.'); }, function () { toast(url); });
     toast(url);
   }
 
@@ -414,13 +416,21 @@
       return fetch(API + 'web', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + p }, keepalive: true, body: JSON.stringify(body) }).then(function (r) { return r.ok ? r.json() : null; });
     }).catch(function () { return null; });
   }
-  function signedOut() { A.email = null; A.full = false; A.library = null; A.ready = true; paintAccount(); }
+  /** Someone signed in never sees the 'log in' page while their account is being read. */
+  function waiting() { if (A.session && /^(ideas|library|profile)$/.test(document.body.getAttribute('data-page')) && document.querySelector('#view .gate')) $('view').innerHTML = '<div class="mine"><p class="none">One moment\u2026</p></div>'; }
+  function signedOut() { store.set('me', null); kept.interests = kept.ideas = null; A.email = null; A.full = false; A.library = null; A.ready = true; paintAccount(); }
   function loadMe() {
     if (!A.session) { A.ready = true; paintAccount(); return Promise.resolve(); }
+    var seen = store.get('me', null), again = false;
+    if (seen && seen.email) { A.email = seen.email; A.full = !!seen.full_access; A.library = seen.library || []; A.name = seen.first_name || null; A.avatar = seen.avatar_url || null; A.interests = seen.interests || []; A.ready = true; again = true; paintAccount(); }
+    else waiting();
     return mine({ action: 'me' }).then(function (me) {
       A.ready = true;
+      // Shown from the last visit already. Only what changed needs drawing again.
+      if (me && again && me.email === seen.email && !!me.full_access === !!seen.full_access) { A.library = me.library || []; A.name = me.first_name || null; A.avatar = me.avatar_url || null; A.interests = me.interests || []; store.set('me', me); personalize(); if (document.body.getAttribute('data-page') === 'library') loadCatalog().then(paintLibrary); return; }
       if (!me) { paintAccount(); return; }
-      A.email = me.email; A.full = !!me.full_access; A.library = me.library || []; A.name = me.first_name || null; A.avatar = me.avatar_url || null;
+      A.email = me.email; A.full = !!me.full_access; A.library = me.library || []; A.name = me.first_name || null; A.avatar = me.avatar_url || null; A.interests = me.interests || [];
+      store.set('me', me);
       // What was liked before signing in moves to the account, and the account's verdicts come to this browser.
       var likes = store.get('likes', {}), known = {};
       A.library.forEach(function (row) { known[row.slug] = row; });
@@ -566,9 +576,91 @@
     });
   }
 
-  // ---------- Ideas, for someone stories are made for: their interests ----------
+  // ---------- Ideas, as in the app: story ideas from your interests. Tap one to have it made. ----------
+  var kept = { interests: null, ideas: null }, ideaFilter = null, ideaTimer = null;
+  function artOfId(id) { var h = 0; for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return catalog && catalog.art ? catalog.art[h % catalog.art.length] : ''; }
+  function onIdeas() { return document.body.getAttribute('data-page') === 'ideas' && A.full; }
+  function showIdeas() {
+    clearTimeout(ideaTimer);
+    if (!onIdeas()) return;
+    var editing = /[?&]interests\b/.test(location.search);
+    // What was read last time is shown at once, and then read again quietly.
+    if (kept.interests && (editing || !kept.interests.interests.length)) paintInterests(kept.interests);
+    else if (kept.interests && kept.ideas) paintIdeaList(kept.ideas);
+    else $('view').innerHTML = '<div class="mine"><p class="none">One moment…</p></div>';
+    loadCatalog().then(function () { return Promise.all([mine({ action: 'interests' }), editing ? null : mine({ action: 'ideas' })]); }).then(function (got) {
+      if (!onIdeas()) return;
+      if (got[0]) kept.interests = got[0];
+      if (got[1]) kept.ideas = got[1];
+      if (!kept.interests) { $('view').innerHTML = '<div class="mine"><p class="none">Your ideas could not be loaded. Check your connection and try again.</p></div>'; return; }
+      if (editing || !kept.interests.interests.length) { if (!document.querySelector('#view .ideas.editing')) paintInterests(kept.interests); return; }
+      if (kept.ideas) paintIdeaList(kept.ideas);
+    });
+  }
+  function lookAgain(soon) {
+    clearTimeout(ideaTimer);
+    ideaTimer = setTimeout(function () {
+      if (!onIdeas() || /[?&]interests\b/.test(location.search)) return;
+      if (document.hidden) return lookAgain(soon);
+      mine({ action: 'ideas' }).then(function (d) { if (d && d.ideas && onIdeas() && !document.querySelector('#view .ideas.editing')) { kept.ideas = d; paintIdeaList(d); } else lookAgain(soon); });
+    }, soon ? 6000 : 30000);
+  }
+  function banner(title, note) {
+    var t = document.createElement('div');
+    t.className = 'toast two'; t.setAttribute('role', 'status');
+    t.innerHTML = '<b>' + esc(title) + '</b><span>' + esc(note) + '</span>';
+    document.querySelectorAll('.toast.two').forEach(function (old) { old.remove(); });
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 6000);
+  }
+  function paintIdeaList(d) {
+    var view = $('view');
+    if (!onIdeas()) return;
+    var tags = d.tags || [], ideas = d.ideas || [];
+    var chosen = ideaFilter && tags.indexOf(ideaFilter) >= 0 ? ideaFilter : null;
+    var shown = ideas.filter(function (i) { return !chosen || i.tag === chosen; });
+    var fresh = ideas.some(function (i) { return !i.ready; }), inQueue = d.in_queue || 0;
+    var usedUp = d.queued_today >= d.per_day;
+    var list = shown.map(function (i) {
+      return '<div class="idea" data-idea="' + esc(i.id) + '"><button type="button" class="take" aria-label="' + esc(i.title) + '. Add to my stories."><span class="thumb">' + artOfId(i.id) + '</span><span class="title sg">' + esc(i.title.replace(/[.\s]+$/, '')) + '</span><span class="plus">+</span></button><button type="button" class="round sm drop" aria-label="Not for me" title="Not for me">' + icon('close', 16) + '</button></div>';
+    }).join('');
+    var empty = '';
+    if (!shown.length) empty = '<div class="empty"><h2 class="serif">' + (!chosen && !fresh ? 'Making your <em>ideas.</em>' : 'More ideas <em>soon.</em>') + '</h2><p>' + (chosen ? 'Nothing under that interest yet. New ideas for it arrive within a few minutes.' : 'Pliny is creating story ideas from your interests right now. The first ones appear here in about a minute.') + '</p></div>';
+    else if (!fresh && !chosen) empty = '<p class="none">Making new ideas from your interests. They appear here as they’re ready.</p>';
+    view.innerHTML = '<div class="mine ideas"><div class="head"><div><h1 class="serif">Pick what comes <em>next.</em></h1></div></div>' +
+      '<div class="chips wrap">' + [null].concat(tags).map(function (t) { return '<button type="button" data-tag="' + esc(t || '') + '" aria-pressed="' + (chosen === t) + '">' + esc(t || 'All') + '</button>'; }).join('') + '<a class="add" href="' + BASE + '/ideas/?interests" aria-label="Edit interests">+</a></div>' +
+      (inQueue > 0 ? '<p class="queue">' + (inQueue === 1 ? '1 story in your queue.' : inQueue + ' stories in your queue.') + ' They arrive in the iPhone app as they are made.</p>' : '') +
+      '<div class="idea-list">' + list + '</div>' + empty + '</div>';
+    view.querySelector('.ideas').addEventListener('click', function (e) {
+      var tag = e.target.closest('[data-tag]'), row = e.target.closest('[data-idea]');
+      if (tag) { ideaFilter = tag.getAttribute('data-tag') || null; return paintIdeaList(d); }
+      if (!row) return;
+      var id = row.getAttribute('data-idea'), idea = ideas.find(function (i) { return i.id === id; });
+      if (!idea) return;
+      var before = d.ideas;
+      d.ideas = ideas.filter(function (i) { return i.id !== id; });
+      if (e.target.closest('.drop')) { mine({ action: 'dismiss_idea', topic_id: id }); return paintIdeaList(d); }
+      if (!e.target.closest('.take')) { d.ideas = before; return; }
+      // A story that is already finished and on the website plays at once. Anything else is made first.
+      var here = idea.ready && catalog ? catalog.stories.find(function (s) { return s.id === id; }) : null;
+      if (here) { mine({ action: 'queue', topic_id: id }); start(here, 0, 0); return go(storyUrl(here), true); }
+      paintIdeaList(d);
+      if (idea.ready) banner('In the iPhone app now.', 'Already made, so it plays the moment you tap it there.');
+      else if (usedUp) banner('Queued for later.', 'Today’s stories are all made. This one is next in line.');
+      else banner('Queued. It is being made.', 'Ready in the iPhone app in about 5 minutes.');
+      mine({ action: 'queue', topic_id: id }).then(function (answer) {
+        if (!answer || answer.error) { d.ideas = before; paintIdeaList(d); return banner('Not queued.', (answer && answer.error) || 'Please try again.'); }
+        if (answer.ideas) { kept.ideas = answer; }
+        d.in_queue = answer.in_queue || 0;
+        if (!idea.ready && !answer.used_up && !answer.starts) banner('Queued. It is being made soon.', answer.ahead > 0 ? 'Number ' + (answer.ahead + 1) + ' in your queue. Stories are made a few at a time.' : 'It is next. Stories are made a few at a time.');
+      });
+    });
+    lookAgain(!fresh);
+  }
+
+  // ---------- your interests: picked when you first arrive, and changed whenever you like ----------
   var picked = [];
-  function paintIdeas(d) {
+  function paintInterests(d) {
     var view = $('view');
     if (!A.full || document.body.getAttribute('data-page') !== 'ideas') return;
     var have = d.interests || [], max = d.max || 20;
@@ -577,19 +669,28 @@
     var adder = '<form class="find" id="own"><label class="search"><span class="sr">Add an interest</span><input type="text" maxlength="40" placeholder="Add your own, like Roman engineering" autocomplete="off"></label><button type="submit" class="pill">Add</button></form>';
     if (!have.length) {
       picked.forEach(function (n) { if (offer.indexOf(n) < 0) offer.unshift(n); });
-      view.innerHTML = '<div class="mine ideas"><div class="head"><div><h1 class="serif">What are you <em>into?</em></h1><p>Pick a few, or add your own. Pliny makes true stories about them, just for you.</p></div></div>' +
+      view.innerHTML = '<div class="mine ideas editing"><div class="head"><div><h1 class="serif">What are you <em>into?</em></h1><p>Pick a few, or add your own. Pliny makes true stories about them, just for you.</p></div></div>' +
         '<div class="chips wrap">' + offer.map(function (n) { return '<button type="button" data-pick="' + esc(n) + '" aria-pressed="' + (picked.indexOf(n) >= 0) + '">' + esc(n) + '</button>'; }).join('') + '</div>' + adder +
         '<button type="button" class="pill dark wide-go" id="save-picks"' + (picked.length ? '' : ' disabled') + '>' + (picked.length ? 'Save ' + picked.length + (picked.length === 1 ? ' interest' : ' interests') : 'Pick at least one') + '</button></div>';
     } else {
-      view.innerHTML = '<div class="mine ideas"><div class="head"><div><h1 class="serif">Your <em>interests.</em></h1><p>Pliny makes stories about these. New ones arrive in the iPhone app first, and here once they are fully recorded.</p></div></div>' +
+      view.innerHTML = '<div class="mine ideas editing"><div class="head"><div><h1 class="serif">Your <em>interests.</em></h1><p>Pliny thinks up story ideas from these.</p></div><a class="pill dark" href="' + BASE + '/ideas/">Done</a></div>' +
         '<div class="chips wrap">' + have.map(function (t) { return '<button type="button" class="has" data-drop="' + esc(t.id) + '" aria-label="Remove ' + esc(t.label) + '">' + esc(t.label) + icon('close', 14) + '</button>'; }).join('') + '</div>' +
         (have.length < max ? adder + (offer.length ? '<p class="eyebrow">More to try</p><div class="chips wrap">' + offer.map(function (n) { return '<button type="button" data-add="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>' : '') : '<p class="none">That is the most interests you can have. Remove one to add another.</p>') + '</div>';
     }
     var box = view.querySelector('.ideas');
-    function send(body) { return mine(body).then(function (r) { if (!r || !r.interests) return toast('That could not be saved. Try again.'); picked = []; paintIdeas(r); }); }
+    function send(body) {
+      var first = !have.length;
+      return mine(body).then(function (r) {
+        if (!r || !r.interests) return toast('That could not be saved. Try again.');
+        picked = []; kept.interests = r; kept.ideas = null;
+        // First picks: ideas are thought up at once, and the list of them is where to go next.
+        if (first && r.interests.length) { mine({ action: 'stock' }); return go(BASE + '/ideas/', true); }
+        paintInterests(r);
+      });
+    }
     box.addEventListener('click', function (e) {
       var pick = e.target.closest('[data-pick]'), drop = e.target.closest('[data-drop]'), add = e.target.closest('[data-add]'), save = e.target.closest('#save-picks');
-      if (pick) { var n = pick.getAttribute('data-pick'), i = picked.indexOf(n); if (i >= 0) picked.splice(i, 1); else picked.push(n); return paintIdeas(d); }
+      if (pick) { var n = pick.getAttribute('data-pick'), i = picked.indexOf(n); if (i >= 0) picked.splice(i, 1); else picked.push(n); return paintInterests(d); }
       if (drop) { drop.disabled = true; return send({ action: 'remove_interest', id: drop.getAttribute('data-drop') }); }
       if (add) { add.disabled = true; return send({ action: 'add_interests', labels: [add.getAttribute('data-add')] }); }
       if (save && picked.length) { save.disabled = true; return send({ action: 'add_interests', labels: picked }); }
@@ -599,9 +700,35 @@
       e.preventDefault();
       var label = own.querySelector('input').value.trim().replace(/\s+/g, ' ');
       if (!label) return;
-      if (!have.length) { if (picked.indexOf(label) < 0) picked.push(label); return paintIdeas(d); }
+      if (!have.length) { if (picked.indexOf(label) < 0) picked.push(label); return paintInterests(d); }
       send({ action: 'add_interests', labels: [label] });
     });
+  }
+
+  // ---------- Listen, for someone signed in: their interests first, then what they have not heard ----------
+  function personalize() {
+    var box = $('stories');
+    if (!A.email || !catalog || !box || document.body.getAttribute('data-page') !== 'listen') return;
+    var heard = {}, into = (A.interests || []).map(function (t) { return t.toLowerCase(); });
+    (A.library || []).forEach(function (r) { if (r.finished || r.seconds > 30) heard[r.slug] = true; });
+    var mark = Object.keys(heard).length + '|' + into.join(',');
+    if (box.getAttribute('data-for') === mark) return;
+    var list = Array.prototype.map.call(box.querySelectorAll('[data-story]'), function (el) { return catalog.stories.find(function (s) { return s.slug === el.getAttribute('data-story'); }); }).filter(Boolean);
+    if (!list.length) return;
+    function mine2(s) { var t = s.topic ? s.topic.name.toLowerCase() : ''; return !!t && into.some(function (i) { return i === t || i.indexOf(t) >= 0 || t.indexOf(i) >= 0; }); }
+    function rank(s) { return heard[s.slug] ? 2 : mine2(s) ? 0 : 1; }
+    // The order the page came in (best liked, most heard) is kept inside each group.
+    list = list.map(function (s, i) { return { s: s, i: i, r: rank(s) }; }).sort(function (a, b) { return a.r - b.r || a.i - b.i; }).map(function (x) { return x.s; });
+    function attrs(s) { return 'data-story="' + s.slug + '" data-topic="' + (s.topic ? s.topic.slug : '') + '" data-find="' + esc((s.title + ' ' + (s.topic ? s.topic.name : '')).toLowerCase()) + '"'; }
+    var first = list[0];
+    box.innerHTML = '<a class="hero" href="' + storyUrl(first) + '" ' + attrs(first) + '><span class="art">' + artOf(first) + '</span><span class="txt">' + (first.topic ? '<span class="tag">' + esc(first.topic.name) + '</span>' : '') + '<span class="title sg">' + esc(stopped(first.title)) + '</span><span class="go"><span class="playdot">' + icon('play', 22) + '</span>Play. ' + first.minutes + ' min</span></span></a>' +
+      '<div class="grid" id="grid">' + list.slice(1).map(function (s) { return '<a class="card' + (heard[s.slug] ? ' heard' : '') + '" href="' + storyUrl(s) + '" ' + attrs(s) + '>' + artOf(s) + '<span class="txt"><span class="title sg">' + esc(stopped(s.title)) + '</span><span class="meta">' + (s.topic ? esc(s.topic.name) + '. ' : '') + (heard[s.slug] ? 'Heard' : s.minutes + ' min') + '</span></span></a>'; }).join('') + '</div><p class="none" id="none" hidden>No stories match that yet.</p>';
+    box.setAttribute('data-for', mark);
+    // The page's own headline stays on a topic page. On Listen itself it says whose this is.
+    var h1 = document.querySelector('#view .head h1'), sub = document.querySelector('#view .head p');
+    if (h1 && /^\/?$/.test(location.pathname.slice(BASE.length))) { h1.innerHTML = A.name ? 'For you, <em>' + esc(A.name) + '.</em>' : 'Picked <em>for you.</em>'; if (sub) sub.textContent = into.length ? 'Your interests first, then stories you have not heard yet.' : 'Stories you have not heard yet come first.'; }
+    var q = $('search'); if (q && q.value) q.dispatchEvent(new Event('input'));
+    paint();
   }
 
   // ---------- what changes on the page for someone signed in ----------
@@ -614,8 +741,9 @@
     if (!A.email) { if (document.querySelector('#view .mine')) go(location.pathname, false); return; }
     var page = document.body.getAttribute('data-page');
     if (page === 'library') loadCatalog().then(paintLibrary);
+    if (page === 'listen') loadCatalog().then(personalize);
     if (page === 'profile') paintProfile();
-    if (page === 'ideas' && A.full) { loadCatalog().then(function () { return mine({ action: 'interests' }); }).then(function (d) { if (d) paintIdeas(d); }); return; }
+    if (page === 'ideas' && A.full) return showIdeas();
     if (page === 'ideas' && document.querySelector('#view .gate')) {
       var g = document.querySelector('#view .gate');
       g.querySelector('h1').innerHTML = A.full ? 'Ideas live in <em>the app.</em>' : 'You’re <em>on the list.</em>';
@@ -672,7 +800,7 @@
   }
 
   // ---------- one app: moving between pages without stopping the sound ----------
-  function initView(data) { initListen(); initPlayer(data); paint(); if (A.ready) paintAccount(); }
+  function initView(data) { initListen(); initPlayer(data); paint(); if (A.ready) paintAccount(); else waiting(); }
   function swap(html, url, push) {
     var doc = new DOMParser().parseFromString(html, 'text/html'), next = doc.getElementById('view');
     if (!next) { location.href = url; return; }

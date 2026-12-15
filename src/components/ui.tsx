@@ -78,7 +78,7 @@ export function SkipIcon({ forward, size = 32 }: { forward?: boolean; size?: num
 
 // ---------- Type ----------
 
-export function Wordmark({ size = 28, dot }: { size?: number; dot?: boolean }) {
+export function Wordmark({ size = 28, dot = true }: { size?: number; dot?: boolean }) {
   return (
     <Text style={{ fontFamily: fonts.display, fontSize: size, letterSpacing: size * -0.043, color: colors.ink }}>
       pliny<Text style={dot ? { color: colors.vermilion } : undefined}>.</Text>
