@@ -197,7 +197,7 @@
       doneEl.setAttribute('role', 'dialog');
       doneEl.setAttribute('aria-label', 'Story finished');
       doneEl.innerHTML = '<div class="in"><div class="disc" aria-hidden="true"></div><div class="stripe" aria-hidden="true"></div>' +
-        '<div class="ptop"><a class="wordmark sg" href="' + BASE + '/">pliny.</a><button type="button" class="round" data-do="share" aria-label="Share this story">' + icon('share', 20) + '</button></div>' +
+        '<div class="ptop"><a class="wordmark sg" href="' + BASE + '/">pliny<span style="color:#FF5438">.</span></a><button type="button" class="round" data-do="share" aria-label="Share this story">' + icon('share', 20) + '</button></div>' +
         '<div style="flex:1;min-height:120px"></div><p class="eyebrow">' + esc(story.title) + '</p><h2 class="serif">That’s<br><em>a wrap.</em></h2>' +
         '<p class="sum">How was it? It helps us choose what to make next.</p>' +
         '<div class="verdicts"><button type="button" data-do="love" aria-pressed="' + (v > 0) + '">' + icon('up', 22) + 'Loved it</button><button type="button" data-do="no" aria-pressed="' + (v < 0) + '">' + icon('dn', 22) + 'Not for me</button></div>' +

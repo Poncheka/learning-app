@@ -79,11 +79,11 @@ ${head}</head>
 <body data-page="${name}" data-base="${BASE}" data-v="${V}">
 <div class="shell">
 <aside class="side">
-<a class="wordmark sg" href="${BASE}/">pliny.</a>
+<a class="wordmark sg" href="${BASE}/">pliny<span style="color:#FF5438">.</span></a>
 <nav aria-label="Main">${NAV.map(([k, l, h, i]) => link(k, l, h, i, 20)).join('')}</nav>
 </aside>
 <div class="col">
-<header class="top"><a class="wordmark sg" href="${BASE}/">pliny.</a><div class="auth"><button type="button" class="in" data-auth="in">Log in</button><button type="button" class="up" data-auth="up">Sign up</button></div></header>
+<header class="top"><a class="wordmark sg" href="${BASE}/">pliny<span style="color:#FF5438">.</span></a><div class="auth"><button type="button" class="in" data-auth="in">Log in</button><button type="button" class="up" data-auth="up">Sign up</button></div></header>
 <main id="view">
 ${body}
 </main>

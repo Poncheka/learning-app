@@ -101,7 +101,7 @@
   }
 
   function missing() {
-    document.body.innerHTML = '<main class="page missing"><a href="/" class="logo">pliny.</a><h1 class="serif">This story is not ready yet.</h1><p>Try the link again in a few minutes, or <a href="/">hear a sample on the home page</a>.</p></main>';
+    document.body.innerHTML = '<main class="page missing"><a href="/" class="logo">pliny<span style="color:#FF5438">.</span></a><h1 class="serif">This story is not ready yet.</h1><p>Try the link again in a few minutes, or <a href="/">hear a sample on the home page</a>.</p></main>';
   }
 
   function load() {
